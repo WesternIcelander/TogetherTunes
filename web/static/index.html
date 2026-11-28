@@ -7,6 +7,9 @@
   <!-- The Appearance preference (theme.ts): the last value this browser applied, set before the
        stylesheet so a forced light or dark page doesn't flash the other scheme first. -->
   <script>try{var t=localStorage.getItem("tt.theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+  <!-- The logo (web/static/img/logo128.png) is also the tab icon and the home-screen icon for now. -->
+  <link rel="icon" type="image/png" sizes="128x128" href="/img/logo128.png">
+  <link rel="apple-touch-icon" href="/img/logo128.png">
   <link rel="stylesheet" href="/css/main.css">
   <!-- The single-page app's one document, served for every UI path (docs/ui.md#single-page-app).
        The shell (/js/app.js, shell.ts) shows the URL's view: a template below plus its module. -->
@@ -21,7 +24,7 @@
          title once its own large title has scrolled away (frame.ts). -->
     <button type="button" id="m-back" class="m-back link" hidden>‹ <span id="m-back-label">Back</span></button>
     <span id="m-title" class="m-title" aria-hidden="true"></span>
-    <a class="app-logo" href="/" aria-label="TogetherTunes home"><span class="app-logo-mark" aria-hidden="true">♫</span>
+    <a class="app-logo" href="/" aria-label="TogetherTunes home"><img class="app-logo-mark" src="/img/logo128.png" alt="" width="128" height="128">
       <span class="app-logo-text">TogetherTunes</span></a>
     <form id="app-search" class="app-search" action="/search" method="get" role="search" hidden>
       <input type="search" name="q" maxlength="200" placeholder="Search" aria-label="Search the whole server">
