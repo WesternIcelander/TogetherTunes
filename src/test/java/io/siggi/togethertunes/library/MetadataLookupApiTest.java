@@ -352,10 +352,17 @@ class MetadataLookupApiTest {
                 }
             }
         }));
-        // a WebP while that job waits: the same job takes the newer cover
+        // a WebP while that job waits: the same job takes the newer cover (a PNG when this ffmpeg has no WebP
+        // encoder, e.g. Homebrew's 9.1; the server only ever decodes WebP)
         Path webp = dir.resolve("art.webp");
-        Tools.from(config).ffmpeg(List.of("-v", "error", "-y", "-f", "lavfi", "-i",
-                "color=c=blue:s=300x200", "-frames:v", "1", webp.toString())).run();
+        try {
+            Tools.from(config).ffmpeg(List.of("-v", "error", "-y", "-f", "lavfi", "-i",
+                    "color=c=blue:s=300x200", "-frames:v", "1", webp.toString())).run();
+        } catch (io.siggi.togethertunes.ingest.ToolException e) {
+            webp = dir.resolve("art.png");
+            Tools.from(config).ffmpeg(List.of("-v", "error", "-y", "-f", "lavfi", "-i",
+                    "color=c=blue:s=300x200", "-frames:v", "1", webp.toString())).run();
+        }
         assertEquals(202, upload(path, alice, Files.readAllBytes(webp)).statusCode());
         assertEquals(job.id(), jobs.latestForItem(id).orElseThrow().id());
         assertEquals(300, javax.imageio.ImageIO.read(IngestPipeline.pendingCover(data, id).toFile()).getWidth());
