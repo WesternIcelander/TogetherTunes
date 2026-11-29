@@ -856,6 +856,37 @@
     <p id="authorize-done" role="status" hidden></p>
   </template>
 
+  <template id="view-link" data-title="Link a device · TogetherTunes">
+    <h1>Link a device</h1>
+    <p id="link-status" role="status">Loading...</p>
+    <form id="link-form" class="form" method="post" hidden>
+      <p>Enter the code the TogetherTunes app shows on your device.</p>
+      <label>Code
+        <input id="link-code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false"
+          maxlength="32" placeholder="XXXX-XXXX" required class="link-code">
+      </label>
+      <button type="submit">Continue</button>
+      <p id="link-error" class="error" role="alert"></p>
+    </form>
+    <div id="link-consent" class="form authorize-consent" hidden>
+      <p id="link-question" class="authorize-question"></p>
+      <p>Code: <strong id="link-shown-code" class="link-code"></strong>. Check that your device shows the same code.</p>
+      <div class="authorize-account">
+        <span id="link-avatar"></span>
+        <span><strong id="link-name"></strong><br><small id="link-username"></small></span>
+      </div>
+      <p><small>The app can use TogetherTunes as you until you sign out in the app or revoke it in
+        Settings &rarr; Sessions.</small></p>
+      <div class="authorize-buttons">
+        <button type="button" id="link-allow">Allow</button>
+        <button type="button" id="link-deny">Deny</button>
+      </div>
+      <p>Not you? <button type="button" id="link-logout" class="link">Log out</button></p>
+      <p id="link-decision-error" class="error" role="alert"></p>
+    </div>
+    <p id="link-done" role="status" hidden></p>
+  </template>
+
   <template id="view-not-found" data-title="Not found · TogetherTunes">
     <h1>Not found</h1>
     <p>There is no page at this address. <a href="/">Go to the front page</a>.</p>

@@ -59,6 +59,7 @@ public final class AppLogin {
 
     private final Database db;
     private final Clock clock;
+    private final DeviceLogin device;
 
     /**
      * A valid authorization request (the {@code /authorize} query).
@@ -102,6 +103,12 @@ public final class AppLogin {
     public AppLogin(Database db, Clock clock) {
         this.db = Objects.requireNonNull(db);
         this.clock = Objects.requireNonNull(clock);
+        this.device = new DeviceLogin(db, clock);
+    }
+
+    /** The device code fallback ({@link DeviceLogin}), sharing this database and clock. */
+    public DeviceLogin device() {
+        return device;
     }
 
     // ------------------------------------------------------------------ validation
@@ -361,7 +368,7 @@ public final class AppLogin {
         return new OAuthError(400, "invalid_grant", description);
     }
 
-    private static boolean userEnabled(Connection c, String userId) throws SQLException {
+    static boolean userEnabled(Connection c, String userId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT 1 FROM users WHERE id = ? AND disabled = 0 AND deleted_at IS NULL")) {
             ps.setString(1, userId);
@@ -371,10 +378,13 @@ public final class AppLogin {
         }
     }
 
-    /** Deletes the codes that expired more than {@link #SWEEP_GRACE_MS} ago; how many. */
+    /**
+     * Deletes the codes that expired more than {@link #SWEEP_GRACE_MS} ago, and the device codes
+     * ({@link DeviceLogin#sweep}); how many.
+     */
     public int sweep() throws SQLException {
         long now = EpochMs.now(clock);
-        return db.write(c -> sweep(c, now));
+        return db.write(c -> sweep(c, now)) + device.sweep();
     }
 
     private static int sweep(Connection c, long now) throws SQLException {

@@ -11,8 +11,9 @@ import org.junit.jupiter.api.Test;
 /**
  * The app login's consent view in the web client ({@code docs/auth.md#app-login}): runs
  * {@code src/test/resources/web-tests/applogin.test.mjs} against the compiled {@code web/js/applogin.js},
- * and checks that the view asks the server, posts the decision and follows its redirect, and that
- * Settings → Sessions names app logins.
+ * and checks that the view asks the server, posts the decision and follows its redirect, that the
+ * device code page ({@code /link}) checks the code and posts the decision, and that Settings → Sessions
+ * names app logins.
  */
 class AppLoginJsTest {
     @Test
@@ -31,6 +32,16 @@ class AppLoginJsTest {
         String index = Files.readString(NodeTests.resource("web/index.html"), StandardCharsets.UTF_8);
         for (String id : List.of("view-authorize", "authorize-allow", "authorize-deny", "authorize-logout",
                 "authorize-error", "authorize-question")) {
+            assertTrue(index.contains("id=\"" + id + "\""), id);
+        }
+        String link = Files.readString(NodeTests.resource("web/js/link.js"), StandardCharsets.UTF_8);
+        for (String s : List.of("from \"./applogin.js\"", "requireUser(VIEW)", "linkCodeFromSearch(VIEW.search)",
+                "\"/api/oauth/device/lookup\"", "\"/api/oauth/device/approve\"", "consentQuestion(", "linkDoneText(",
+                "\"/api/auth/logout\"")) {
+            assertTrue(link.contains(s), s);
+        }
+        for (String id : List.of("view-link", "link-form", "link-code", "link-allow", "link-deny", "link-logout",
+                "link-question", "link-shown-code", "link-done")) {
             assertTrue(index.contains("id=\"" + id + "\""), id);
         }
         String account = Files.readString(NodeTests.resource("web/js/account.js"), StandardCharsets.UTF_8);

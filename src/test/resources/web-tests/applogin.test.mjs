@@ -48,3 +48,34 @@ test("Settings -> Sessions names app logins", () => {
   assert.equal(A.sessionKind({ kind: "bearer" }), "Token");
   assert.equal(A.sessionKind({ kind: "cookie" }), "Browser");
 });
+
+test("user codes are normalized like the server does: case, dashes and spaces don't matter", () => {
+  assert.equal(A.normalizeUserCode("BCDF-GHJK"), "BCDFGHJK");
+  assert.equal(A.normalizeUserCode("bcdf ghjk"), "BCDFGHJK");
+  assert.equal(A.normalizeUserCode(" b-c-d-f-g-h-j-k "), "BCDFGHJK");
+  assert.equal(A.normalizeUserCode("BCDF-GHJ"), null, "too short");
+  assert.equal(A.normalizeUserCode("BCDF-GHJKL"), null, "too long");
+  assert.equal(A.normalizeUserCode("ABCD-EFGH"), null, "vowels aren't in the alphabet");
+  assert.equal(A.normalizeUserCode(""), null);
+  assert.equal(A.USER_CODE_ALPHABET, "BCDFGHJKLMNPQRSTVWXZ");
+  assert.equal(A.formatUserCode("bcdfghjk"), "BCDF-GHJK");
+  assert.equal(A.formatUserCode("nonsense"), "nonsense");
+});
+
+test("the /link field starts with ?code=, formatted", () => {
+  assert.equal(A.linkCodeFromSearch("?code=BCDF-GHJK"), "BCDF-GHJK");
+  assert.equal(A.linkCodeFromSearch("?code=bcdfghjk&x=1"), "BCDF-GHJK");
+  assert.equal(A.linkCodeFromSearch("?code=%20LMNP-QRST%20"), "LMNP-QRST");
+  assert.equal(A.linkCodeFromSearch(""), "");
+  assert.equal(A.linkCodeFromSearch("?code=" + "x".repeat(100)).length, 32);
+});
+
+test("the /link page's texts", () => {
+  for (const code of ["invalid_user_code", "rate_limited", "network_error", "something_new"]) {
+    assert.ok(A.linkErrorText(code).length > 0, code);
+  }
+  assert.match(A.linkErrorText("invalid_user_code"), /wrong or has expired/);
+  assert.match(A.linkErrorText("rate_limited"), /Too many/);
+  assert.match(A.linkDoneText(true, "TV"), /^Done\..*“TV”/);
+  assert.match(A.linkDoneText(false, "TV"), /^Denied\./);
+});

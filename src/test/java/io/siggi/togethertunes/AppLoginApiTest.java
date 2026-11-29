@@ -255,7 +255,7 @@ class AppLoginApiTest {
         assertEquals(PUBLIC_BASE_URL + "/api/oauth/token", login.get("token").getAsString());
         assertEquals("togethertunes", login.get("scheme").getAsString());
         assertEquals(30L * 24 * 3600, login.get("tokenIdleSeconds").getAsLong());
-        assertFalse(login.has("deviceAuthorization"), "added by the device code step");
+        assertEquals(PUBLIC_BASE_URL + "/api/oauth/device", login.get("deviceAuthorization").getAsString());
         // the icon is there
         assertEquals(200, send("GET", "/img/logo128.png", null, null, Map.of()).statusCode());
     }
@@ -469,7 +469,7 @@ class AppLoginApiTest {
 
     @Test
     void theAppDocumentCantBeFramed() throws Exception {
-        for (String path : new String[] {"/", "/authorize?" + query(params()), "/rooms/", "/login"}) {
+        for (String path : new String[] {"/", "/authorize?" + query(params()), "/rooms/", "/login", "/link?code=BCDF-GHJK"}) {
             HttpResponse<String> r = send("GET", path, null, null, Map.of());
             assertEquals(200, r.statusCode(), path);
             assertEquals("frame-ancestors 'none'", r.headers().firstValue("Content-Security-Policy").orElse(""), path);
@@ -482,5 +482,209 @@ class AppLoginApiTest {
             assertEquals(200, r.statusCode(), path);
             assertTrue(r.headers().firstValue("X-Frame-Options").isEmpty(), path);
         }
+    }
+
+    // ------------------------------------------------------------------ device code (RFC 8628)
+
+    private static final String DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
+
+    private static final Map<String, String> FORM = Map.of("Content-Type", "application/x-www-form-urlencoded",
+            "User-Agent", "TTApp/1.0");
+
+    /** {@code POST /api/oauth/device} as an app (no Origin, no cookies). */
+    private JsonObject deviceCode(String deviceName) throws Exception {
+        HttpResponse<String> r = send("POST", "/api/oauth/device", "client_id=togethertunes-app&device_name="
+                + URLEncoder.encode(deviceName, StandardCharsets.UTF_8), null, FORM);
+        assertEquals(200, r.statusCode(), r.body());
+        assertEquals("no-store", r.headers().firstValue("Cache-Control").orElse(""));
+        return json(r);
+    }
+
+    private HttpResponse<String> poll(String deviceCode) throws Exception {
+        return send("POST", "/api/oauth/token", "grant_type=" + URLEncoder.encode(DEVICE_GRANT, StandardCharsets.UTF_8)
+                + "&device_code=" + deviceCode + "&client_id=togethertunes-app", null, FORM);
+    }
+
+    private String pollError(String deviceCode) throws Exception {
+        HttpResponse<String> r = poll(deviceCode);
+        assertEquals(400, r.statusCode(), r.body());
+        return json(r).get("error").getAsString();
+    }
+
+    private static String userCodeBody(String userCode, String decision) {
+        JsonObject o = new JsonObject();
+        o.addProperty("user_code", userCode);
+        if (decision != null) {
+            o.addProperty("decision", decision);
+        }
+        return o.toString();
+    }
+
+    @Test
+    void deviceCodePendingThenApprovedGivesOneToken() throws Exception {
+        JsonObject dc = deviceCode("Living room TV");
+        String deviceCode = dc.get("device_code").getAsString();
+        String userCode = dc.get("user_code").getAsString();
+        assertTrue(userCode.matches("[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}"), userCode);
+        assertEquals(PUBLIC_BASE_URL + "/link", dc.get("verification_uri").getAsString());
+        assertEquals(PUBLIC_BASE_URL + "/link?code=" + userCode, dc.get("verification_uri_complete").getAsString());
+        assertEquals(600, dc.get("expires_in").getAsInt());
+        assertEquals(5, dc.get("interval").getAsInt());
+
+        assertEquals("authorization_pending", pollError(deviceCode));
+        clock.advance(1_000);
+        assertEquals("slow_down", pollError(deviceCode));
+
+        // the /link page: entered in lower case without the dash
+        String entered = userCode.toLowerCase(java.util.Locale.ROOT).replace("-", "");
+        JsonObject found = call(200, "POST", "/api/oauth/device/lookup", userCodeBody(entered, null), admin);
+        assertEquals(userCode, found.get("userCode").getAsString());
+        assertEquals("Living room TV", found.get("deviceName").getAsString());
+        clock.advance(10_000);
+        assertEquals("authorization_pending", pollError(deviceCode));
+        JsonObject approved = call(200, "POST", "/api/oauth/device/approve", userCodeBody(" " + entered + " ", "allow"),
+                admin);
+        assertEquals("allow", approved.get("decision").getAsString());
+        assertEquals("Living room TV", approved.get("deviceName").getAsString());
+
+        clock.advance(10_000);
+        HttpResponse<String> r = poll(deviceCode);
+        assertEquals(200, r.statusCode(), r.body());
+        assertEquals("no-store", r.headers().firstValue("Cache-Control").orElse(""));
+        JsonObject body = json(r);
+        assertEquals("Bearer", body.get("token_type").getAsString());
+        assertEquals(30L * 24 * 3600, body.get("expires_in").getAsLong());
+        String token = body.get("access_token").getAsString();
+        assertEquals(json(me(token)), body.getAsJsonObject("user"));
+        assertEquals(adminId, body.getAsJsonObject("user").get("id").getAsString());
+        clock.advance(10_000);
+        assertEquals("invalid_grant", pollError(deviceCode), "one token per device code");
+
+        // listed as an app login with the device name; audited with flow "device"
+        boolean listed = false;
+        for (JsonElement e : call(200, "GET", "/api/me/sessions", null, admin).getAsJsonArray("items")) {
+            JsonObject o = e.getAsJsonObject();
+            listed |= o.has("app") && o.get("label").getAsString().equals("Living room TV");
+        }
+        assertTrue(listed);
+        String details = database.read(c -> {
+            try (var ps = c.prepareStatement("SELECT details_json FROM audit_log WHERE action = 'app.authorized'");
+                 var rs = ps.executeQuery()) {
+                assertTrue(rs.next());
+                String d = rs.getString(1);
+                assertFalse(rs.next());
+                return d;
+            }
+        });
+        assertTrue(details.contains("\"flow\":\"device\"") && details.contains("Living room TV"), details);
+        assertFalse(details.contains(token) || details.contains(deviceCode) || details.contains(userCode), details);
+        // the code is used: the page can't find it any more
+        assertEquals("invalid_user_code", errorCode(send("POST", "/api/oauth/device/lookup", userCodeBody(userCode, null),
+                admin)));
+    }
+
+    @Test
+    void deviceCodeDeniedIsAccessDenied() throws Exception {
+        JsonObject dc = deviceCode("TV");
+        String userCode = dc.get("user_code").getAsString();
+        call(200, "POST", "/api/oauth/device/approve", userCodeBody(userCode, "deny"), bob);
+        assertEquals("access_denied", pollError(dc.get("device_code").getAsString()));
+        HttpResponse<String> again = send("POST", "/api/oauth/device/approve", userCodeBody(userCode, "allow"), bob);
+        assertEquals(404, again.statusCode());
+        assertEquals("invalid_user_code", errorCode(again));
+        assertEquals("invalid_decision", errorCode(send("POST", "/api/oauth/device/approve",
+                userCodeBody(deviceCode("TV").get("user_code").getAsString(), "maybe"), bob)));
+    }
+
+    @Test
+    void deviceCodeExpiresAtExactly600Seconds() throws Exception {
+        JsonObject dc = deviceCode("TV");
+        String deviceCode = dc.get("device_code").getAsString();
+        String userCode = dc.get("user_code").getAsString();
+        clock.advance(599_999);
+        assertEquals(200, send("POST", "/api/oauth/device/lookup", userCodeBody(userCode, null), admin).statusCode());
+        assertEquals("authorization_pending", pollError(deviceCode));
+        clock.advance(1);
+        assertEquals(404, send("POST", "/api/oauth/device/approve", userCodeBody(userCode, "allow"), admin).statusCode());
+        assertEquals("expired_token", pollError(deviceCode));
+    }
+
+    @Test
+    void deviceCodeRequestErrors() throws Exception {
+        HttpResponse<String> client = send("POST", "/api/oauth/device", "client_id=evil", null, FORM);
+        assertEquals(401, client.statusCode());
+        assertEquals("invalid_client", json(client).get("error").getAsString());
+        HttpResponse<String> none = send("POST", "/api/oauth/device", "device_name=TV", null, FORM);
+        assertEquals("invalid_request", json(none).get("error").getAsString());
+        HttpResponse<String> name = send("POST", "/api/oauth/device", "client_id=togethertunes-app&device_name=a%07b",
+                null, FORM);
+        assertEquals(400, name.statusCode());
+        assertEquals("invalid_request", json(name).get("error").getAsString());
+        // JSON works too; no device name → the default
+        HttpResponse<String> j = send("POST", "/api/oauth/device", "{\"client_id\":\"togethertunes-app\"}", null, Map.of());
+        assertEquals(200, j.statusCode(), j.body());
+        assertEquals("TogetherTunes app", call(200, "POST", "/api/oauth/device/lookup",
+                userCodeBody(json(j).get("user_code").getAsString(), null), admin).get("deviceName").getAsString());
+        assertEquals("invalid_request", json(send("POST", "/api/oauth/token", "grant_type="
+                + URLEncoder.encode(DEVICE_GRANT, StandardCharsets.UTF_8) + "&client_id=togethertunes-app", null, FORM))
+                .get("error").getAsString());
+        assertEquals("invalid_grant", pollError("y".repeat(43)));
+    }
+
+    @Test
+    void wrongUserCodesAreRateLimited() throws Exception {
+        String good = deviceCode("TV").get("user_code").getAsString();
+        String wrong = good.equals("BCDF-GHJK") ? "LMNP-QRST" : "BCDF-GHJK";
+        for (int i = 0; i < 10; i++) {
+            HttpResponse<String> r = send("POST", "/api/oauth/device/lookup", userCodeBody(i % 2 == 0 ? wrong : "nonsense",
+                    null), bob);
+            assertEquals(404, r.statusCode(), r.body());
+            assertEquals("invalid_user_code", errorCode(r));
+            clock.advance(1_000);
+        }
+        HttpResponse<String> limited = send("POST", "/api/oauth/device/lookup", userCodeBody(good, null), bob);
+        assertEquals(429, limited.statusCode());
+        assertEquals("rate_limited", errorCode(limited));
+        long retryAfter = Long.parseLong(limited.headers().firstValue("Retry-After").orElseThrow());
+        assertTrue(retryAfter > 580 && retryAfter <= 600, "" + retryAfter);
+        // approve too, and the IP is limited for everyone (all of this comes from 127.0.0.1)
+        assertEquals(429, send("POST", "/api/oauth/device/approve", userCodeBody(good, "allow"), bob).statusCode());
+        assertEquals(429, send("POST", "/api/oauth/device/lookup", userCodeBody(good, null), admin).statusCode());
+        // ten minutes after the first wrong try, one more try
+        clock.advance(600_000 - 10_000);
+        String fresh = deviceCode("TV").get("user_code").getAsString(); // the first one just expired
+        assertEquals(200, send("POST", "/api/oauth/device/lookup", userCodeBody(fresh, null), bob).statusCode());
+    }
+
+    @Test
+    void aDisabledUsersDeviceCodeGivesNoToken() throws Exception {
+        JsonObject dc = deviceCode("TV");
+        call(200, "POST", "/api/oauth/device/approve", userCodeBody(dc.get("user_code").getAsString(), "allow"), bob);
+        String bobId = call(200, "GET", "/api/me", null, bob).get("id").getAsString();
+        call(200, "PATCH", "/api/admin/users/" + bobId, "{\"disabled\":true}", admin);
+        assertEquals("invalid_grant", pollError(dc.get("device_code").getAsString()));
+    }
+
+    @Test
+    void onlyAUsersCookieSessionWithTheRightOriginApprovesADevice() throws Exception {
+        String userCode = deviceCode("TV").get("user_code").getAsString();
+        for (String path : new String[] {"/api/oauth/device/lookup", "/api/oauth/device/approve"}) {
+            String body = userCodeBody(userCode, "allow");
+            assertEquals(401, send("POST", path, body, null).statusCode(), path);
+            String guest = cookie(send("POST", "/api/me/guest", null, null), "gid");
+            assertEquals(401, send("POST", path, body, guest).statusCode(), path);
+            String token = json(tokenForm(allow(admin), VERIFIER)).get("access_token").getAsString();
+            HttpResponse<String> bearer = send("POST", path, body, null, Map.of("Authorization", "Bearer " + token));
+            assertEquals(403, bearer.statusCode(), path);
+            assertEquals("cookie_session_required", errorCode(bearer));
+            HttpResponse<String> noOrigin = send("POST", path, body, admin, Map.of());
+            assertEquals(403, noOrigin.statusCode(), path);
+            assertEquals("origin_not_allowed", errorCode(noOrigin));
+            HttpResponse<String> evil = send("POST", path, body, admin, Map.of("Origin", "https://evil.example"));
+            assertEquals(403, evil.statusCode(), path);
+            assertEquals("origin_not_allowed", errorCode(evil));
+        }
+        // none of that counted as a wrong code, and the code is still pending
+        assertEquals(200, send("POST", "/api/oauth/device/lookup", userCodeBody(userCode, null), admin).statusCode());
     }
 }

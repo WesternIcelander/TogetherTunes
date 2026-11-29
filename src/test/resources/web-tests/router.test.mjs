@@ -25,6 +25,7 @@ test("fixed views, with and without the trailing slash and under the old page na
     "/login": view("login", {}, "/login"), "/login.html": view("login", {}, "/login"),
     "/register": view("register", {}, "/register"), "/register.html": view("register", {}, "/register"),
     "/authorize": view("authorize", {}, "/authorize"),
+    "/link": view("link", {}, "/link"),
     "/password": view("password", {}, "/password"), "/password.html": view("password", {}, "/password"),
     "/setup": view("setup", {}, "/setup"), "/setup.html": view("setup", {}, "/setup"),
     "/rooms": view("rooms", {}, "/rooms/"), "/rooms/": view("rooms", {}, "/rooms/"),

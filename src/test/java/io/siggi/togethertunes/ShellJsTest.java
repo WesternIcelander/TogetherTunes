@@ -93,7 +93,7 @@ class ShellJsTest {
         assertTrue(index.contains("<nav id=\"site-nav\""));
         assertTrue(index.contains("<main id=\"app\"></main>"));
         Map<String, String> views = views();
-        assertEquals(15, views.size(), views.toString());
+        assertEquals(16, views.size(), views.toString());
         Map<String, String> templates = templates();
         assertEquals(views.keySet(), templates.keySet());
         for (Map.Entry<String, String> e : views.entrySet()) {

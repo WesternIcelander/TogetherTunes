@@ -22,7 +22,8 @@ import java.util.Objects;
  *
  * <ul>
  *   <li>{@code GET /api/server-info} (anyone, no auth) → {@code {"name", "version", "apiVersion",
- *       "publicBaseUrl", "iconUrl", "appLogin": {"authorize", "token", "scheme", "tokenIdleSeconds"}}}.</li>
+ *       "publicBaseUrl", "iconUrl", "appLogin": {"authorize", "token", "deviceAuthorization", "scheme",
+ *       "tokenIdleSeconds"}}}.</li>
  *   <li>{@code GET /api/oauth/authorize-check?<the /authorize query>} (anyone) → {@code {"clientId",
  *       "deviceName", "redirectUri", "signedIn", "account"?}}: the {@code /authorize} view's check of
  *       the request ({@link AppLogin#validate}; an invalid one is a {@code 400} with the problem's code,
@@ -43,7 +44,21 @@ import java.util.Objects;
  *       {@code Cache-Control: no-store}. Errors in OAuth's shape {@code {"error", "error_description"}}:
  *       {@code 400 invalid_request}, {@code invalid_grant}, {@code unsupported_grant_type},
  *       {@code 401 invalid_client}. No Origin needed (no cookies are involved). Audited as
- *       {@value AppLogin#AUDIT_AUTHORIZED} ({@code device}, {@code flow: "code"}).</li>
+ *       {@value AppLogin#AUDIT_AUTHORIZED} ({@code device}, {@code flow: "code"}). With
+ *       {@code grant_type=}{@value DeviceLogin#GRANT_TYPE}{@code &device_code&client_id}: the device
+ *       code poll ({@link DeviceLogin#poll}: {@code authorization_pending}, {@code slow_down},
+ *       {@code access_denied}, {@code expired_token}, or the same token response, audited with
+ *       {@code flow: "device"}).</li>
+ *   <li>{@code POST /api/oauth/device} (form or JSON) {@code client_id&device_name} →
+ *       {@code {"device_code", "user_code", "verification_uri", "verification_uri_complete",
+ *       "expires_in", "interval"}} (RFC 8628 §3.2), OAuth errors as the token endpoint's.</li>
+ *   <li>{@code POST /api/oauth/device/lookup} {@code {"user_code"}} → {@code {"userCode", "deviceName"}}:
+ *       the {@code /link} page's check of an entered code; {@code POST /api/oauth/device/approve}
+ *       {@code {"user_code", "decision": "allow"|"deny"}} → {@code {"userCode", "deviceName",
+ *       "decision"}}. Both a user's cookie session only (as the authorize POST); an unknown, expired or
+ *       decided code is {@code 404 invalid_user_code} and counts as a wrong try; after
+ *       {@value DeviceLogin#MAX_WRONG} wrong tries per user or per IP in 10 minutes
+ *       {@code 429 rate_limited} with {@code Retry-After}.</li>
  * </ul>
  */
 public final class AppLoginApi {
@@ -59,6 +74,9 @@ public final class AppLoginApi {
     private final MeApi me;
     private final String publicBaseUrl;
     private final String version;
+
+    record DeviceBody(String user_code, String decision) {
+    }
 
     record AuthorizeBody(String response_type, String client_id, String redirect_uri, String code_challenge,
                          String code_challenge_method, String state, String device_name, String decision) {
@@ -86,12 +104,16 @@ public final class AppLoginApi {
         router.get("/api/oauth/authorize-check", this::authorizeCheck);
         router.post("/api/oauth/authorize", this::authorize);
         router.post("/api/oauth/token", this::token);
+        router.post("/api/oauth/device", this::device);
+        router.post("/api/oauth/device/lookup", this::deviceLookup);
+        router.post("/api/oauth/device/approve", this::deviceApprove);
     }
 
     private void serverInfo(Request request, Response response) throws Exception {
         Map<String, Object> login = new LinkedHashMap<>();
         login.put("authorize", publicBaseUrl + "/authorize");
         login.put("token", publicBaseUrl + "/api/oauth/token");
+        login.put("deviceAuthorization", publicBaseUrl + "/api/oauth/device");
         login.put("scheme", AppLogin.APP_SCHEME);
         login.put("tokenIdleSeconds", Sessions.LIFETIME_MS / 1000);
         Map<String, Object> out = new LinkedHashMap<>();
@@ -133,6 +155,26 @@ public final class AppLoginApi {
         put(params, "state", body.state());
         put(params, "device_name", body.device_name());
         AppLogin.AuthorizeRequest req = AppLogin.validate(params);
+        Actor.User user = cookieUser(request);
+        String decision = body.decision();
+        String redirect;
+        if ("allow".equals(decision)) {
+            String code = appLogin.issue(user.userId(), req);
+            redirect = redirect(req, "code=" + encode(code));
+        } else if ("deny".equals(decision)) {
+            redirect = redirect(req, "error=access_denied");
+        } else {
+            throw new HttpError(400, "invalid_decision", "decision must be \"allow\" or \"deny\"");
+        }
+        response.json(Map.of("redirect", redirect));
+    }
+
+    /**
+     * The request's user if it is a user's cookie session that may authorize apps: anonymous and guests
+     * {@code 401 not_authenticated}, a bearer request {@code 403 cookie_session_required}, a temporary
+     * password {@code 403 password_change_required}.
+     */
+    private Actor.User cookieUser(Request request) throws Exception {
         Actor actor = ActorResolver.actor(request);
         if (!(actor instanceof Actor.User user)) {
             throw new HttpError(401, "not_authenticated", "Log in first");
@@ -147,17 +189,76 @@ public final class AppLoginApi {
         if (account.mustChangePassword()) {
             throw new HttpError(403, "password_change_required", "Choose a new password first");
         }
+        return user;
+    }
+
+    private void device(Request request, Response response) throws Exception {
+        response.header("Cache-Control", "no-store");
+        response.header("Pragma", "no-cache");
+        try {
+            Map<String, String> params = tokenParams(request);
+            String deviceName;
+            try {
+                deviceName = AppLogin.cleanDeviceName(params.get("device_name"));
+            } catch (HttpError e) {
+                throw new AppLogin.OAuthError(400, "invalid_request", e.getMessage());
+            }
+            DeviceLogin.Issued issued = appLogin.device().issue(params.get("client_id"), deviceName);
+            String link = publicBaseUrl + "/link";
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("device_code", issued.deviceCode());
+            out.put("user_code", issued.userCode());
+            out.put("verification_uri", link);
+            out.put("verification_uri_complete", link + "?code=" + encode(issued.userCode()));
+            out.put("expires_in", issued.expiresInSeconds());
+            out.put("interval", issued.intervalSeconds());
+            response.json(out);
+        } catch (AppLogin.OAuthError e) {
+            oauthError(response, e);
+        }
+    }
+
+    private void deviceLookup(Request request, Response response) throws Exception {
+        response.header("Cache-Control", "no-store");
+        DeviceBody body = request.readJson(DeviceBody.class);
+        Actor.User user = cookieUser(request);
+        DeviceLogin device = appLogin.device();
+        device.checkTries(user.userId(), request.clientIp());
+        DeviceLogin.Pending pending = device.lookup(body.user_code());
+        if (pending == null) {
+            device.wrongTry(user.userId(), request.clientIp());
+            throw invalidUserCode();
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("userCode", pending.userCode());
+        out.put("deviceName", pending.deviceName());
+        response.json(out);
+    }
+
+    private void deviceApprove(Request request, Response response) throws Exception {
+        response.header("Cache-Control", "no-store");
+        DeviceBody body = request.readJson(DeviceBody.class);
+        Actor.User user = cookieUser(request);
         String decision = body.decision();
-        String redirect;
-        if ("allow".equals(decision)) {
-            String code = appLogin.issue(user.userId(), req);
-            redirect = redirect(req, "code=" + encode(code));
-        } else if ("deny".equals(decision)) {
-            redirect = redirect(req, "error=access_denied");
-        } else {
+        if (!"allow".equals(decision) && !"deny".equals(decision)) {
             throw new HttpError(400, "invalid_decision", "decision must be \"allow\" or \"deny\"");
         }
-        response.json(Map.of("redirect", redirect));
+        DeviceLogin device = appLogin.device();
+        device.checkTries(user.userId(), request.clientIp());
+        DeviceLogin.Pending pending = device.decide(body.user_code(), user.userId(), decision.equals("allow"));
+        if (pending == null) {
+            device.wrongTry(user.userId(), request.clientIp());
+            throw invalidUserCode();
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("userCode", pending.userCode());
+        out.put("deviceName", pending.deviceName());
+        out.put("decision", decision);
+        response.json(out);
+    }
+
+    private static HttpError invalidUserCode() {
+        return new HttpError(404, "invalid_user_code", "This code is wrong or has expired");
     }
 
     private static void put(Map<String, String> params, String name, String value) {
@@ -184,14 +285,21 @@ public final class AppLoginApi {
             if (grantType == null || grantType.isEmpty()) {
                 throw new AppLogin.OAuthError(400, "invalid_request", "grant_type is required");
             }
-            if (!grantType.equals("authorization_code")) {
+            AppLogin.Exchanged done;
+            String flow;
+            if (grantType.equals("authorization_code")) {
+                done = appLogin.exchange(params.get("code"), params.get("redirect_uri"), params.get("client_id"),
+                        params.get("code_verifier"), request.header("User-Agent"), request.clientIp());
+                flow = "code";
+            } else if (grantType.equals(DeviceLogin.GRANT_TYPE)) {
+                done = appLogin.device().poll(params.get("device_code"), params.get("client_id"),
+                        request.header("User-Agent"), request.clientIp());
+                flow = "device";
+            } else {
                 throw new AppLogin.OAuthError(400, "unsupported_grant_type", "Unsupported grant_type");
             }
-            AppLogin.Exchanged done = appLogin.exchange(params.get("code"), params.get("redirect_uri"),
-                    params.get("client_id"), params.get("code_verifier"), request.header("User-Agent"),
-                    request.clientIp());
             accounts.audit(done.userId(), request.clientIp(), AppLogin.AUDIT_AUTHORIZED, done.session().sessionId(),
-                    Map.of("device", done.deviceName(), "flow", "code"));
+                    Map.of("device", done.deviceName(), "flow", flow));
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("access_token", done.session().token());
             out.put("token_type", "Bearer");
@@ -199,13 +307,17 @@ public final class AppLoginApi {
             out.put("user", me.me(new Actor.User(done.userId(), done.session().sessionId(), Actor.Via.BEARER)));
             response.json(out);
         } catch (AppLogin.OAuthError e) {
-            Map<String, Object> out = new LinkedHashMap<>();
-            out.put("error", e.error());
-            if (e.getMessage() != null) {
-                out.put("error_description", e.getMessage());
-            }
-            response.json(e.status(), out);
+            oauthError(response, e);
         }
+    }
+
+    private static void oauthError(Response response, AppLogin.OAuthError e) throws IOException {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("error", e.error());
+        if (e.getMessage() != null) {
+            out.put("error_description", e.getMessage());
+        }
+        response.json(e.status(), out);
     }
 
     /** The token request's parameters, from a form or a JSON object body. */

@@ -88,6 +88,12 @@ body {
   max-width: 24rem;
 }
 
+/* `display: flex` would otherwise beat the `hidden` attribute (the password, setup, authorize and
+   link views start their forms hidden). */
+.form[hidden] {
+  display: none;
+}
+
 .form label {
   display: flex;
   flex-direction: column;
@@ -3259,4 +3265,15 @@ img.authorize-avatar-img,
 .authorize-buttons {
   display: flex;
   gap: 0.5rem;
+}
+
+/* The device code page (/link): the code in a fixed-width face. */
+.link-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.1em;
+}
+
+input.link-code {
+  text-transform: uppercase;
+  max-width: 12rem;
 }

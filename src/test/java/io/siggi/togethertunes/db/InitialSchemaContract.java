@@ -46,6 +46,8 @@ abstract class InitialSchemaContract {
                 "user_agent", "ip", "label", "app_client_id");
         t("oauth_codes", "id", "code_hash", "user_id", "client_id", "redirect_uri", "code_challenge", "device_name",
                 "created_at", "expires_at", "used_at", "session_id");
+        t("oauth_device_codes", "id", "device_code_hash", "user_code", "client_id", "device_name", "created_at",
+                "expires_at", "interval_s", "last_poll_at", "user_id", "decision", "decided_at", "used_at", "session_id");
         t("guests", "id", "kind", "key_hash", "ip_last", "display_name", "name_chosen", "created_at",
                 "last_seen_at", "banned");
         t("settings", "key", "value_json");

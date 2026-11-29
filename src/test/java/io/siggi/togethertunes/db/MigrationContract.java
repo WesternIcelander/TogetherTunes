@@ -566,6 +566,30 @@ abstract class MigrationContract {
         assertEquals(0, count("oauth_codes"));
     }
 
+    /**
+     * 0046 adds the app login's device codes ({@code oauth_device_codes}): pending ones have no user,
+     * device code hashes and user codes are unique, and a decided one goes with its user.
+     */
+    @Test
+    void appLoginDeviceCodes() throws SQLException {
+        new MigrationRunner(db, MigrationRunner.loadClasspath(getClass().getClassLoader(),
+                MigrationRunner.CLASSPATH_ROOT, db.dialect())).migrate();
+        exec("INSERT INTO users (id, username, display_name, created_at) VALUES ('u1', 'u1', 'U1', 1)");
+        exec("INSERT INTO oauth_device_codes (id, device_code_hash, user_code, client_id, device_name, created_at,"
+                + " expires_at, interval_s) VALUES ('d1', 'h1', 'BCDFGHJK', 'togethertunes-app', 'TV', 1, 600001, 5)");
+        exec("INSERT INTO oauth_device_codes (id, device_code_hash, user_code, client_id, device_name, created_at,"
+                + " expires_at, interval_s, user_id, decision, decided_at) VALUES ('d2', 'h2', 'LMNPQRST',"
+                + " 'togethertunes-app', 'TV', 1, 600001, 5, 'u1', 'allow', 2)");
+        assertThrows(SQLException.class, () -> exec("INSERT INTO oauth_device_codes (id, device_code_hash, user_code,"
+                + " client_id, device_name, created_at, expires_at, interval_s) VALUES ('d3', 'h1', 'VWXZBCDF', 'a', 'TV',"
+                + " 1, 2, 5)"), "device code hashes are unique");
+        assertThrows(SQLException.class, () -> exec("INSERT INTO oauth_device_codes (id, device_code_hash, user_code,"
+                + " client_id, device_name, created_at, expires_at, interval_s) VALUES ('d4', 'h4', 'BCDFGHJK', 'a', 'TV',"
+                + " 1, 2, 5)"), "user codes are unique");
+        exec("DELETE FROM users WHERE id = 'u1'");
+        assertEquals(1, count("oauth_device_codes"));
+    }
+
     /** 0044 gives users a {@code deleted_at} (epoch ms): existing users are live ({@code NULL}). */
     @Test
     void userDeletedAtStartsEmpty() throws SQLException {

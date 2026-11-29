@@ -72,6 +72,7 @@ export function mobileTab(p: MobilePlace): MobileTab {
     case "password":
     case "setup":
     case "authorize":
+    case "link":
       return "account";
     default:
       return "library";

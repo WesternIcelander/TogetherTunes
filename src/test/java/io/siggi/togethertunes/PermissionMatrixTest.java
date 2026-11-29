@@ -195,6 +195,14 @@ class PermissionMatrixTest {
                     + "\"code\":\"nope\",\"redirect_uri\":\"http://127.0.0.1:5000/callback\","
                     + "\"client_id\":\"togethertunes-app\",\"code_verifier\":\"" + "v".repeat(43) + "\"}"),
                     400, 400, 400, 400),
+            // Device code (RFC 8628): the app's request is open; the /link page's lookup and Allow/Deny
+            // are a user's cookie session only (an unknown code here: 404 past the permission check).
+            row("POST /api/oauth/device", c -> Call.post("/api/oauth/device", "{\"client_id\":\"togethertunes-app\","
+                    + "\"device_name\":\"TV\"}"), 200, 200, 200, 200),
+            row("POST /api/oauth/device/lookup", c -> Call.post("/api/oauth/device/lookup",
+                    "{\"user_code\":\"BCDF-GHJK\"}"), 401, 401, 404, 404),
+            row("POST /api/oauth/device/approve", c -> Call.post("/api/oauth/device/approve",
+                    "{\"user_code\":\"BCDF-GHJK\",\"decision\":\"allow\"}"), 401, 401, 404, 404),
             // Provider login (OidcLogin): always a redirect, to the provider or back with an error
             // (here: no such provider, or no such state).
             row("GET /auth/oidc/{slug}/start", c -> Call.get("/auth/oidc/nope/start"), 302, 302, 302, 302),

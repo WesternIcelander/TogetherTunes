@@ -200,6 +200,14 @@ class DtoIpLeakTest {
                     + " response is built from the token and GET /api/me's user"),
             Map.entry("io.siggi.togethertunes.auth.AppLogin$Ok", "an exchange's outcome inside its transaction"),
             Map.entry("io.siggi.togethertunes.auth.AppLogin$Failed", "an exchange's outcome inside its transaction"),
+            Map.entry("io.siggi.togethertunes.auth.AppLoginApi$DeviceBody", "the /link page's request body;"
+                    + " never sent"),
+            Map.entry("io.siggi.togethertunes.auth.DeviceLogin$Issued", "a new device code; the response is built"
+                    + " from its codes, lifetime and interval"),
+            Map.entry("io.siggi.togethertunes.auth.DeviceLogin$Pending", "a pending device code; the /link page"
+                    + " gets its user code and device name"),
+            Map.entry("io.siggi.togethertunes.auth.DeviceLogin$Ok", "a poll's outcome inside its transaction"),
+            Map.entry("io.siggi.togethertunes.auth.DeviceLogin$Failed", "a poll's outcome inside its transaction"),
             Map.entry("io.siggi.togethertunes.auth.AppLoginApi$AuthorizeBody", "the consent page's request body;"
                     + " never sent"),
             Map.entry("io.siggi.togethertunes.library.Episodes$Place", "a (season, episode) sort key"),
@@ -1148,7 +1156,7 @@ class DtoIpLeakTest {
                 "/api/oauth/authorize-check?response_type=code&client_id=togethertunes-app"
                         + "&redirect_uri=togethertunes%3A%2F%2Fauth%2Fcallback&code_challenge=" + "c".repeat(43)
                         + "&code_challenge_method=S256&device_name=Phone",
-                "/authorize?response_type=code&client_id=togethertunes-app");
+                "/authorize?response_type=code&client_id=togethertunes-app", "/link?code=BCDF-GHJK");
         Set<String> getRoutes = new TreeSet<>();
         router.routes().stream().filter(r -> r.startsWith("GET ")).forEach(getRoutes::add);
         Set<String> swept = new TreeSet<>();
@@ -1225,6 +1233,18 @@ class DtoIpLeakTest {
         expect(200, anon.withForwarded(V6_ALICE), "POST", "/api/oauth/token", "grant_type=authorization_code&code="
                 + appCode + "&redirect_uri=togethertunes%3A%2F%2Fauth%2Fcallback&client_id=togethertunes-app"
                 + "&code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+                Map.of("Content-Type", "application/x-www-form-urlencoded"));
+        // the device code fallback: the app asks, Alice enters the code at /link and allows, the app polls
+        JsonObject device = json(expect(200, anon.withForwarded(V6_ALICE), "POST", "/api/oauth/device",
+                "client_id=togethertunes-app&device_name=TV", Map.of("Content-Type", "application/x-www-form-urlencoded")));
+        String userCode = device.get("user_code").getAsString();
+        expect(200, aliceAgain, "POST", "/api/oauth/device/lookup", "{\"user_code\":\"" + userCode + "\"}");
+        expect(404, aliceAgain, "POST", "/api/oauth/device/lookup", "{\"user_code\":\"nope\"}");
+        expect(200, aliceAgain, "POST", "/api/oauth/device/approve", "{\"user_code\":\"" + userCode
+                + "\",\"decision\":\"allow\"}");
+        expect(200, anon.withForwarded(V6_ALICE), "POST", "/api/oauth/token",
+                "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&client_id=togethertunes-app&device_code="
+                        + device.get("device_code").getAsString(),
                 Map.of("Content-Type", "application/x-www-form-urlencoded"));
 
         // roles and users, administered by the admin

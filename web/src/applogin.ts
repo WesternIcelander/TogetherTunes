@@ -77,3 +77,55 @@ export function sessionKind(s: SessionLike): string {
   if (s.app === true) return "App";
   return s.kind === "bearer" ? "Token" : "Browser";
 }
+
+// ------------------------------------------------------------------ the /link view (device code)
+
+/** The user code's characters (docs/auth.md#app-login "Device code"). */
+export const USER_CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ";
+
+/**
+ * A user code as typed, normalized like the server does: dashes and spaces removed, upper case;
+ * `null` unless that leaves 8 characters of the alphabet. Only for the page's own hints: the server
+ * decides.
+ */
+export function normalizeUserCode(entered: string): string | null {
+  const s = entered.replace(/[-\s]/g, "").toUpperCase();
+  if (s.length !== 8) return null;
+  for (let i = 0; i < s.length; i++) {
+    if (USER_CODE_ALPHABET.indexOf(s.charAt(i)) < 0) return null;
+  }
+  return s;
+}
+
+/** A user code for display: `BCDFGHJK` (or as typed) → `BCDF-GHJK`; anything else as given. */
+export function formatUserCode(entered: string): string {
+  const n = normalizeUserCode(entered);
+  return n === null ? entered : n.slice(0, 4) + "-" + n.slice(4);
+}
+
+/** The code the field starts with: `?code=` of the `/link` query (formatted), or "". */
+export function linkCodeFromSearch(search: string): string {
+  const code = new URLSearchParams(search).get("code");
+  return code === null ? "" : formatUserCode(code.trim()).slice(0, 32);
+}
+
+/** The text for an error of `POST /api/oauth/device/lookup` or `…/approve`. */
+export function linkErrorText(code: string): string {
+  switch (code) {
+    case "invalid_user_code":
+      return "This code is wrong or has expired. Check it, or start again on your device.";
+    case "rate_limited":
+      return "Too many wrong codes. Wait a few minutes and try again.";
+    case "network_error":
+      return "Could not reach the server. Check your connection and try again.";
+    default:
+      return "Something went wrong. Try again.";
+  }
+}
+
+/** The line shown once the user allowed or denied a device. */
+export function linkDoneText(allowed: boolean, deviceName: string): string {
+  return allowed
+    ? "Done. The TogetherTunes app on “" + deviceName + "” is signed in. You can close this page."
+    : "Denied. The app on “" + deviceName + "” was not signed in.";
+}
