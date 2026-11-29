@@ -185,6 +185,21 @@ item_links(id PK, item_id FK items,         -- linked media (migration 0038, lib
       -- No ON DELETE on the item references: a delete record of either item removes the rows explicitly.
 ```
 
+<a id="sync-versions"></a>**Sync versions** (migration `0047_sync_versions`, 2026-11-29; the apps' offline sync, [apps.md](apps.md#offline-sync)):
+
+```
+items.sync_version BIGINT DEFAULT 0       -- last change of a column the library/playlist rows show
+library_entries.version BIGINT DEFAULT 1  -- added, or added_at/via changed
+playlists.version BIGINT DEFAULT 1        -- created; name/description/updated_at; entry added, moved, removed
+library_removals(user_id, item_id, version, removed_at,  -- tombstone per removed entry, PK (user_id, item_id);
+      ...)                                -- re-adding deletes it; no FKs (may outlive the item); removed_at = DB time
+library_sync_floors(user_id PK, version)  -- per user, the newest tombstone version swept
+sync_state(id PK CHECK (id = 1), version) -- SQLite's counter (one row); PostgreSQL uses the sequence
+                                          -- sync_version_seq and keeps the table only so the schemas match
+```
+
+Every version comes from **one server-wide counter**, so versions only grow and never repeat. They are set by **triggers** in the same transaction as the change, so every write path is covered (library add/remove, playlists and likes, item edits, ingest status, re-encodes and undo, purge/refetch, classification, guest merge, uploads, library import, account deletion, delete record), including future ones: `items_sync` (an UPDATE of `kind, title, artist, artists_json, album, duration_ms, source, youtube_id, status, media_type, show_name, season_number, episode_number, media_version` that changes a value), `library_entries_sync_insert/update/delete`, `playlists_sync_insert/update`, `playlist_entries_sync_insert/update/delete`. **A new column shown in library or playlist rows must join `items_sync`'s list** (a new migration recreating the trigger in both dialects). An item change is kept on the item row only (no fan-out: no extra rows locked): an entry's version is `max(entry.version, item.sync_version)`, a playlist's served version `max(playlists.version, max sync_version of its items)`, and a user's `libraryVersion` the largest of their entries' (and their items'), tombstones' and floor, at least 1 (about 3 ms on SQLite for a 10 000-item library). The retention sweeper deletes tombstones older than 90 days, raising the user's floor; a purged user's tombstones and floor go with the purge. PostgreSQL takes numbers from a sequence (no lock held until commit), so a change whose transaction commits a moment after a later-numbered one was already read by a sync can be missed by that sync (until the entry changes again or the app refetches; transactions are milliseconds long); SQLite serialises writes, so there it can't happen.
+
 **An item in a playlist is always in its owner's library** (M9, [libraries.md](libraries.md#playlists)): every `playlist_entries` row has a `library_entries` row for `(playlists.owner_id, item_id)`. Migration `0028_playlists_v2` added the missing ones (`via 'manual'`, `added_at` = when the item first went into one of that user's playlists; uncategorized videos among them stay uncategorized) and numbered each user's playlists 1..n in the order they were listed (most recently changed first).
 
 `purged` items keep their row (title, artist, `youtube_id`), so that history stays readable and a YouTube item can be fetched again. Their files are deleted. Their library and playlist entries are removed `retention.purgedEntryDays` after `purged_at` ([media-types.md](media-types.md#after-media-is-deleted)). Only an admin's **Delete record** removes an item row, together with every row referencing it (the foreign keys to `items` have no `ON DELETE` action, so it deletes them explicitly); `youtube_id` is then free for a new row.
