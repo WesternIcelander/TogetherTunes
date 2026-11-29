@@ -17,9 +17,10 @@
 
 ```
 users(id PK, username UNIQUE, display_name, email NULL, created_at, disabled INTEGER,
-      avatar_version BIGINT NULL)   -- profile picture (0043): epoch ms of its last change, NULL = none;
+      avatar_version BIGINT NULL,   -- profile picture (0043): epoch ms of its last change, NULL = none;
                                     -- the file is <data>/avatars/<id>.jpg (256×256 JPEG made by the server),
                                     -- served as /avatars/<id>.jpg?v=<avatar_version> (api.md#profile-pictures)
+      deleted_at BIGINT NULL)       -- 0044: a deleted account's tombstone (auth.md#deleting-an-account), else NULL
 
 password_credentials(user_id PK FK, hash TEXT, updated_at,             -- Argon2id encoded string
       must_change INTEGER)                                           -- 1: temporary password set by an admin
@@ -244,6 +245,28 @@ stream_outputs(id PK, room_id FK, kind TEXT,      -- 'rtmp' | 'ts' | 'hls' | 'mp
 ```
 
 `stream_outputs` has a unique index on `(room_id, kind)`: one output of each kind per room (migration 0006). Migration 0007 added `rtmp_key`: RTMP stream keys are stored in plain text (Siggi, 2026-11-10: RTMP sends the key in plain text anyway, and the owner can reveal and copy it). Keys that older versions stored encrypted in `rtmp_key_enc` are decrypted into `rtmp_key` by the server right after the migrations (`output/LegacyRtmpKeys`, every start, a no-op once done), which then sets `rtmp_key_enc` to NULL; a key that can't be decrypted is dropped with a warning naming the output, never the key. The old column stays, unused. Migration 0009 added `stopped_reason`, `stopped_at` and `stopped_idle_minutes`: set when the server's auto turn-off turns an output off (`stopped_reason` `idle` or, since 2026-11-10, `no_listeners`, any kind; [program-output.md](program-output.md#auto-turn-off)), cleared whenever `enabled` changes again. `token` is used only while the room is private; public and unlisted rooms' streams are reached by the room's slug ([program-output.md](program-output.md#stream-urls)); a room that becomes private gets new tokens. The `mp3` kind (2026-11-10) needed no migration: `kind` is free text without a check constraint, and older versions skip rows of kinds they don't know. Migration 0019 added `token_cleartext_at`: when the current token was first presented over plain HTTP ([architecture.md](architecture.md#plain-http)); set only for a private room's valid token, cleared whenever the token is replaced (Rotate, `reissueTokens`).
+
+### Deleted accounts
+
+A deleted account ([auth.md](auth.md#deleting-an-account)) keeps its `users` row as a tombstone (`deleted_at` set, username `deleted:<id>`, display name `Deleted user`, `email` and `avatar_version` NULL, `disabled` 1), so nothing that references it needs `ON DELETE` handling. What each table with a user reference does (`rooms/AccountDeletion`, `Users.tombstone`):
+
+| Table / column | On account deletion |
+|---|---|
+| `password_credentials`, `user_identities`, `user_roles`, `sessions` (incl. API tokens), `user_settings` | deleted |
+| `invites.created_by_user_id` | pending ones revoked (`revoked_at`); the rows stay, crediting "Deleted user" |
+| `invites.used_by_user_id` | kept |
+| `library_entries`, `playlists` (with Liked Songs) and their `playlist_entries` | deleted; their items get `last_referenced_at` = now (the retention clock starts) |
+| `room_autoplay_selections` (own, and of its playlists) | deleted (first, so the rooms' autoplay doesn't pick their songs again) |
+| `alone_sessions`, `play_history` | deleted |
+| `rooms.owner_id` | the rooms are deleted (the room-delete path); `rooms.alone_user_id`: its alone room is deleted |
+| `room_members` | deleted |
+| `room_bans` against it (`subject` `u:<id>`, with its IP rows) | deleted; `created_by_user_id` kept |
+| `votes`, `skip_votes` | deleted |
+| `queue_entries.added_by_user_id` | waiting ones (`queued`/`suggested`) removed (`removed`, like a withdraw); the others kept, `added_by_name` cleared |
+| `items.added_by_user_id`, `items.pinned_by_user_id`, `item_links.added_by` | kept |
+| `uploads.user_id` | deleted with their part files (a busy one is left to the stale-upload sweep) |
+| `library_imports.user_id` / `started_by_user_id` | a running import is cancelled; the rows stay |
+| `audit_log` (no foreign keys) | kept, IP included (admins only, `IpAccess`) |
 
 ## Secrets and IP addresses at rest
 
