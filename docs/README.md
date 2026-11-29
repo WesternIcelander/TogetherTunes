@@ -22,7 +22,6 @@ This folder is the design. It is written so an implementer (human or Claude Code
 - An always-on 24/7 channel that isn't tied to a room. The program-output design supports adding it later.
 - Crossfades between tracks: hard cuts only, with an optional transition card.
 - Overlays that change continuously. The QR overlay is static for each room.
-- A native mobile app. The API is designed so one can be built against it later.
 - Video-library features beyond media types and show episodes (M8, [media-types.md](media-types.md)): subtitles, multi-audio, metadata scraping.
 - DRM, and transcoding per client at playback time.
 - Live input from OBS (screen sharing in the program output). This is a future idea; see [future-ideas.md](future-ideas.md).
@@ -57,6 +56,7 @@ This folder is the design. It is written so an implementer (human or Claude Code
 | [api.md](api.md) | REST endpoints and WebSocket messages |
 | [milestones.md](milestones.md) | Build order, with acceptance criteria and testing strategy |
 | [user-guide.md](user-guide.md) | External user documentation: using the stream URLs in VRChat (allowlist, "Allow Untrusted URLs"), an RTMP service like VRCDN, HLS desync, MP3 in Euro Truck Simulator 2 / American Truck Simulator radio (`live_streams.sii`). The UI itself names no third-party products |
+| [apps.md](apps.md) | The desktop and mobile apps (being built in `TTApp/` since 2026-11-29): why native, what the server provides for them, app login ([auth.md](auth.md#app-login)) |
 | [future-ideas.md](future-ideas.md) | Ideas that are **not** to be implemented yet (e.g. live input from OBS) |
 
 ## Glossary
