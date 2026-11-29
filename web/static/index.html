@@ -831,6 +831,31 @@
     </div>
   </template>
 
+  <template id="view-authorize" data-title="Authorize app · TogetherTunes">
+    <h1>Authorize app</h1>
+    <p id="authorize-status" role="status">Checking the request...</p>
+    <div id="authorize-error" hidden>
+      <p id="authorize-error-text" class="error" role="alert"></p>
+      <p>Start the login again from the app. <a href="/">Go to the front page</a>.</p>
+    </div>
+    <div id="authorize-consent" class="form authorize-consent" hidden>
+      <p id="authorize-question" class="authorize-question"></p>
+      <div class="authorize-account">
+        <span id="authorize-avatar"></span>
+        <span><strong id="authorize-name"></strong><br><small id="authorize-username"></small></span>
+      </div>
+      <p><small>The app can use TogetherTunes as you until you sign out in the app or revoke it in
+        Settings &rarr; Sessions.</small></p>
+      <div class="authorize-buttons">
+        <button type="button" id="authorize-allow">Allow</button>
+        <button type="button" id="authorize-deny">Deny</button>
+      </div>
+      <p>Not you? <button type="button" id="authorize-logout" class="link">Log out</button></p>
+      <p id="authorize-decision-error" class="error" role="alert"></p>
+    </div>
+    <p id="authorize-done" role="status" hidden></p>
+  </template>
+
   <template id="view-not-found" data-title="Not found · TogetherTunes">
     <h1>Not found</h1>
     <p>There is no page at this address. <a href="/">Go to the front page</a>.</p>

@@ -16,9 +16,10 @@ import java.util.Objects;
  *
  * <ul>
  *   <li>{@code GET /api/me/sessions?cursor=&limit=} → {@code {"items": [{"id", "kind",
- *       "createdAt", "lastSeenAt", "expiresAt", "userAgent"?, "current"}], "nextCursor"?}}: the live
+ *       "createdAt", "lastSeenAt", "expiresAt", "userAgent"?, "app"?, "label"?, "current"}], "nextCursor"?}}: the live
  *       sessions (web logins and bearer tokens), newest first; {@code current} marks the one this
- *       request uses. {@code limit} 1..{@value Sessions#LIST_MAX}, default
+ *       request uses; an app login ({@code docs/auth.md#app-login}) has {@code "app": true} and
+ *       its device name as {@code label}. {@code limit} 1..{@value Sessions#LIST_MAX}, default
  *       {@value Sessions#LIST_DEFAULT}. Absent keys are null (as everywhere, nulls are left out):
  *       no {@code nextCursor} on the last page. <b>No IP field</b> ({@code docs/auth.md#ip-address-policy}):
  *       IPs of sessions are only for {@code ip.view}, through {@code /api/admin/ip/sessions}.</li>
@@ -92,6 +93,11 @@ public final class SessionsApi {
             item.put("lastSeenAt", s.lastSeenAt());
             item.put("expiresAt", s.expiresAt());
             item.put("userAgent", s.userAgent());
+            if (s.app()) {
+                // An app login (docs/auth.md#app-login): Settings -> Sessions shows "App: <label>".
+                item.put("app", true);
+                item.put("label", s.label());
+            }
             item.put("current", s.id().equals(user.sessionId()));
             items.add(item);
         }

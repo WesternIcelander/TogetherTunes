@@ -347,6 +347,16 @@ public final class Main {
                 dataDir.avatars(), dataDir.tmp(), Tools.from(config), Clock.systemUTC());
         me.avatars(new io.siggi.togethertunes.auth.AvatarsApi(avatars, accounts, permissions));
         AdminActivityApi activity = AdminActivityApi.create(database, guests, permissions, Clock.systemUTC());
+        // App login (docs/auth.md#app-login): /api/server-info, /authorize's API, the token endpoint.
+        io.siggi.togethertunes.auth.AppLogin appLogin = new io.siggi.togethertunes.auth.AppLogin(database,
+                Clock.systemUTC());
+        try {
+            appLogin.sweep();
+        } catch (SQLException e) {
+            System.err.println("Could not delete expired app login codes: " + e);
+        }
+        auth.appLogin(new io.siggi.togethertunes.auth.AppLoginApi(appLogin, accounts, me, config.publicBaseUrl(),
+                version()));
         Uploads uploads = uploads(config, dataDir, database, ingest, settings, outputAssets);
         // Adding a quick-encoded item to a library queues its quality re-encode.
         // Adding an item to a library may also classify it as a movie or show (or the other way):

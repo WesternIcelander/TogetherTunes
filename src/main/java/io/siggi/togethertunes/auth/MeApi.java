@@ -127,7 +127,11 @@ public final class MeApi {
         response.json(me(ActorResolver.actor(request)));
     }
 
-    private Map<String, Object> me(Actor actor) throws Exception {
+    /**
+     * The {@code GET /api/me} body for {@code actor}; also the app login's token response's
+     * {@code user} ({@link AppLoginApi}), built by this same code.
+     */
+    public Map<String, Object> me(Actor actor) throws Exception {
         if (actor instanceof Actor.User user) {
             Accounts.Account account = accounts.findEnabled(user.userId());
             if (account == null) {

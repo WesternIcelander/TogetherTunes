@@ -1,0 +1,39 @@
+package io.siggi.togethertunes;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The app login's consent view in the web client ({@code docs/auth.md#app-login}): runs
+ * {@code src/test/resources/web-tests/applogin.test.mjs} against the compiled {@code web/js/applogin.js},
+ * and checks that the view asks the server, posts the decision and follows its redirect, and that
+ * Settings → Sessions names app logins.
+ */
+class AppLoginJsTest {
+    @Test
+    void appLoginUnitTestsPass() throws Exception {
+        NodeTests.run("applogin.test.mjs", Map.of("APPLOGIN_JS", "web/js/applogin.js"));
+    }
+
+    @Test
+    void theViewAsksTheServerAndFollowsItsRedirect() throws Exception {
+        String view = Files.readString(NodeTests.resource("web/js/authorize.js"), StandardCharsets.UTF_8);
+        for (String s : List.of("from \"./applogin.js\"", "authorizeCheckPath(", "\"/api/oauth/authorize\"",
+                "authorizeBody(", "location.assign(r.redirect)", "withNext(LOGIN_PAGE, here)", "\"/api/auth/logout\"",
+                "withNext(PASSWORD_PAGE, here)")) {
+            assertTrue(view.contains(s), s);
+        }
+        String index = Files.readString(NodeTests.resource("web/index.html"), StandardCharsets.UTF_8);
+        for (String id : List.of("view-authorize", "authorize-allow", "authorize-deny", "authorize-logout",
+                "authorize-error", "authorize-question")) {
+            assertTrue(index.contains("id=\"" + id + "\""), id);
+        }
+        String account = Files.readString(NodeTests.resource("web/js/account.js"), StandardCharsets.UTF_8);
+        assertTrue(account.contains("sessionDevice(") && account.contains("sessionKind("), "Settings -> Sessions");
+    }
+}

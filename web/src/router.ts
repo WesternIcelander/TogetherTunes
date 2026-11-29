@@ -13,7 +13,7 @@
 
 /** The views of the app. Each has a `<template id="view-…">` in index.html and (most) a module. */
 export type ViewName = "home" | "login" | "register" | "password" | "setup" | "rooms" | "room" | "roomManage"
-  | "encodes" | "account" | "admin" | "item" | "list" | "notFound";
+  | "encodes" | "account" | "admin" | "item" | "list" | "authorize" | "notFound";
 
 /**
  * The desktop layout's middle lists (docs/ui.md#layout-desktop), all shown by the `list` view:
@@ -56,6 +56,7 @@ export const VIEWS: Readonly<Record<ViewName, ViewInfo>> = {
   admin: { template: "view-admin", module: "admin" },
   item: { template: "view-item", module: "item" },
   list: { template: "view-list", module: "libview" },
+  authorize: { template: "view-authorize", module: "authorize" },
   notFound: { template: "view-not-found" },
 };
 
@@ -85,6 +86,8 @@ const FIXED: Record<string, [ViewName, string]> = {
   "/account/": ["account", "/account/"],
   "/admin": ["admin", "/admin/"],
   "/admin/": ["admin", "/admin/"],
+  // The app login's consent page (docs/auth.md#app-login); its query is the authorization request.
+  "/authorize": ["authorize", "/authorize"],
 };
 
 /**

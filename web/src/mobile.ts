@@ -71,6 +71,7 @@ export function mobileTab(p: MobilePlace): MobileTab {
     case "register":
     case "password":
     case "setup":
+    case "authorize":
       return "account";
     default:
       return "library";

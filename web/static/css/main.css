@@ -3233,3 +3233,30 @@ td.user-avatar {
   border-radius: 50%;
   background: #808080;
 }
+
+/* The app login's consent page (docs/ui.md#app-login-consent). */
+.authorize-question {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.authorize-account {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+img.authorize-avatar-img,
+.avatar-none.authorize-avatar-img {
+  width: 3rem;
+  height: 3rem;
+}
+
+.avatar-none.authorize-avatar-img {
+  font-size: 1.5rem;
+}
+
+.authorize-buttons {
+  display: flex;
+  gap: 0.5rem;
+}

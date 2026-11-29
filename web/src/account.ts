@@ -7,6 +7,7 @@
 //   (`POST /api/auth/token` for the signed-in user; the token is shown once). Sessions carry no IP
 //   address (docs/auth.md);
 // - Invites (`users.invite` or `admin.users`): create (the link is shown once), list, revoke.
+import { sessionDevice, sessionKind } from "./applogin.js";
 import { api, ApiError } from "./api.js";
 import { actorLabel } from "./actor.js";
 import { setUpAvatarSection } from "./avatarui.js";
@@ -38,6 +39,9 @@ interface SessionItem {
   lastSeenAt: number;
   expiresAt: number;
   userAgent?: string;
+  /** An app login (docs/auth.md#app-login), labelled with its device name. */
+  app?: boolean;
+  label?: string;
   current: boolean;
 }
 
@@ -76,7 +80,7 @@ function cell(text: string, title?: string): HTMLTableCellElement {
 
 function sessionRow(s: SessionItem): HTMLTableRowElement {
   const tr = document.createElement("tr");
-  const device = cell(deviceName(s.userAgent), s.userAgent);
+  const device = cell(sessionDevice(s, deviceName(s.userAgent)), s.userAgent);
   if (s.current) {
     const badge = document.createElement("span");
     badge.className = "badge badge-current";
@@ -103,7 +107,7 @@ function sessionRow(s: SessionItem): HTMLTableRowElement {
   });
   const actions = document.createElement("td");
   actions.append(revoke);
-  tr.append(device, cell(s.kind === "bearer" ? "Token" : "Browser"), cell(time(s.createdAt)),
+  tr.append(device, cell(sessionKind(s)), cell(time(s.createdAt)),
     cell(time(s.lastSeenAt)), cell(time(s.expiresAt)), actions);
   return tr;
 }

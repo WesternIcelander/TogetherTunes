@@ -53,10 +53,12 @@ public final class Sessions {
     /**
      * A session as its owner sees it: no token, no hash, no IP.
      *
-     * @param kind {@code cookie} or {@code bearer}
+     * @param kind  {@code cookie} or {@code bearer}
+     * @param label the device name of an app login ({@code docs/auth.md#app-login}), else {@code null}
+     * @param app   whether it is an app login (a bearer token from {@code POST /api/oauth/token})
      */
     public record SessionView(String id, String kind, long createdAt, long lastSeenAt, long expiresAt,
-                              String userAgent) {
+                              String userAgent, String label, boolean app) {
     }
 
     /** One page of {@link #list}; {@code nextCursor} is {@code null} on the last page. */
@@ -83,6 +85,18 @@ public final class Sessions {
 
     /** {@link #create} in the caller's transaction. */
     public Created create(Connection c, String userId, Actor.Via kind, String userAgent, String ip) throws SQLException {
+        return create(c, userId, kind, userAgent, ip, null, null);
+    }
+
+    /**
+     * {@link #create} in the caller's transaction, for an app login ({@code docs/auth.md#app-login}):
+     * a session labelled with the device name and marked with the app's client id.
+     *
+     * @param label       the device name, or {@code null}
+     * @param appClientId the app's client id, or {@code null} for a session that isn't an app login
+     */
+    public Created create(Connection c, String userId, Actor.Via kind, String userAgent, String ip, String label,
+                          String appClientId) throws SQLException {
         String token = Tokens.newToken();
         String id = UuidV7.newId();
         long now = EpochMs.now(clock);
@@ -93,8 +107,8 @@ public final class Sessions {
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO sessions (id, user_id, token_hash, kind, created_at, last_seen_at, expires_at, user_agent, ip)"
-                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                "INSERT INTO sessions (id, user_id, token_hash, kind, created_at, last_seen_at, expires_at, user_agent, ip,"
+                        + " label, app_client_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
             ps.setString(1, id);
             ps.setString(2, userId);
             ps.setString(3, Tokens.hash(token));
@@ -104,6 +118,8 @@ public final class Sessions {
             ps.setLong(7, expiresAt);
             setNullable(ps, 8, truncate(userAgent));
             setNullable(ps, 9, ip);
+            setNullable(ps, 10, label);
+            setNullable(ps, 11, appClientId);
             ps.executeUpdate();
         }
         return new Created(id, token, expiresAt);
@@ -150,7 +166,7 @@ public final class Sessions {
         long now = EpochMs.now(clock);
         return db.read(c -> {
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT id, kind, created_at, last_seen_at, expires_at, user_agent FROM sessions"
+                    "SELECT id, kind, created_at, last_seen_at, expires_at, user_agent, label, app_client_id FROM sessions"
                             + " WHERE user_id = ? AND expires_at > ?" + (cursor == null ? "" : " AND id < ?")
                             + " ORDER BY id DESC LIMIT ?")) {
                 int i = 1;
@@ -164,7 +180,7 @@ public final class Sessions {
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         items.add(new SessionView(rs.getString(1), rs.getString(2), rs.getLong(3), rs.getLong(4),
-                                rs.getLong(5), rs.getString(6)));
+                                rs.getLong(5), rs.getString(6), rs.getString(7), rs.getString(8) != null));
                     }
                 }
                 if (items.size() > limit) {
@@ -238,12 +254,15 @@ public final class Sessions {
 
     /** Deletes the session with this id; whether it existed. */
     public boolean delete(String sessionId) throws SQLException {
-        return db.write(c -> {
-            try (PreparedStatement ps = c.prepareStatement("DELETE FROM sessions WHERE id = ?")) {
-                ps.setString(1, sessionId);
-                return ps.executeUpdate() > 0;
-            }
-        });
+        return db.write(c -> delete(c, sessionId));
+    }
+
+    /** {@link #delete(String)} in the caller's transaction. */
+    public static boolean delete(Connection c, String sessionId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("DELETE FROM sessions WHERE id = ?")) {
+            ps.setString(1, sessionId);
+            return ps.executeUpdate() > 0;
+        }
     }
 
     /** Deletes the session identified by {@code token}, if any (a malformed token is ignored). */

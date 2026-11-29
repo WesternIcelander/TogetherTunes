@@ -260,8 +260,17 @@ public final class StaticFiles implements Handler, AutoCloseable {
         if (file == null) {
             throw HttpError.notFound();
         }
+        if (file.equals(resolve("/" + INDEX))) {
+            // The web app's document can't be framed (docs/auth.md#app-login: the consent page,
+            // against clickjacking). Nothing in the app frames it; the test pages aren't this file.
+            response.header("Content-Security-Policy", FRAME_POLICY);
+            response.header("X-Frame-Options", "DENY");
+        }
         serve(file, response);
     }
+
+    /** The web app document's {@code Content-Security-Policy}: it can't be framed. */
+    public static final String FRAME_POLICY = "frame-ancestors 'none'";
 
     private static void serve(Path file, Response response) throws IOException {
         response.header("Cache-Control", CACHE_CONTROL);

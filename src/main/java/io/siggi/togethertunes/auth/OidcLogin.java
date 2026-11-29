@@ -109,7 +109,7 @@ public final class OidcLogin {
     public static final String BINDING_COOKIE = "oidc_login";
     public static final String COOKIE_PATH = "/auth/oidc/";
     public static final int MAX_BODY_BYTES = 512 * 1024;
-    static final int NEXT_MAX = 2048;
+    static final int NEXT_MAX = 4096;
     static final String LOGIN_PAGE = "/login";
     static final String ACCOUNT_PAGE = "/account/";
     /** Where a login started in a popup ends ({@code ?error=<code>} on failure). */

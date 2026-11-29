@@ -243,6 +243,7 @@ public final class Users {
                 "DELETE FROM user_identities WHERE user_id = ?",
                 "DELETE FROM user_roles WHERE user_id = ?",
                 "DELETE FROM sessions WHERE user_id = ?",
+                "DELETE FROM oauth_codes WHERE user_id = ?",
                 "DELETE FROM user_settings WHERE user_id = ?"}) {
             try (PreparedStatement ps = c.prepareStatement(sql)) {
                 ps.setString(1, id);

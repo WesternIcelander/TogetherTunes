@@ -194,6 +194,14 @@ class DtoIpLeakTest {
 
     /** Records that never reach a client, and why. */
     private static final Map<String, String> INTERNAL = Map.ofEntries(
+            Map.entry("io.siggi.togethertunes.auth.AppLogin$AuthorizeRequest", "a validated app authorization"
+                    + " request; the check answers with its device name and redirect only"),
+            Map.entry("io.siggi.togethertunes.auth.AppLogin$Exchanged", "a code exchange's result; the token"
+                    + " response is built from the token and GET /api/me's user"),
+            Map.entry("io.siggi.togethertunes.auth.AppLogin$Ok", "an exchange's outcome inside its transaction"),
+            Map.entry("io.siggi.togethertunes.auth.AppLogin$Failed", "an exchange's outcome inside its transaction"),
+            Map.entry("io.siggi.togethertunes.auth.AppLoginApi$AuthorizeBody", "the consent page's request body;"
+                    + " never sent"),
             Map.entry("io.siggi.togethertunes.library.Episodes$Place", "a (season, episode) sort key"),
             Map.entry("io.siggi.togethertunes.overlay.CustomCards$Image", "a stored custom card image with its"
                     + " file path; the API sends only its size, format, upload time and an image URL"),
@@ -626,13 +634,14 @@ class DtoIpLeakTest {
                 new RateLimiter("register", 1000, 1, clock), new RateLimiter("login", 1000, 1, clock));
         TestUploads.RoomsWiring roomsWiring = TestUploads.rooms(database, dir, config, settings,
                 permissions, actors, new IdentityTickets(), clock);
+        MeApi me = withUserSettings(new MeApi(accounts, users, permissions, guests, settings, new IdentityTickets()),
+                accounts, permissions);
         router = Main.router(config, staticFiles, actors,
                 new SetupApi(accounts, sessions, config.secureCookies(), limits),
                 invitingAuth(new AuthApi(accounts, sessions, settings, config.secureCookies(), limits),
-                        permissions, config),
+                        permissions, config, me),
                 new SessionsApi(sessions, accounts, config.secureCookies()),
-                withUserSettings(new MeApi(accounts, users, permissions, guests, settings, new IdentityTickets()), accounts,
-                        permissions),
+                me,
                 TestUploads.withLibraryImport(new AdminApi(database, accounts, users, roles, permissions, settings),
                         database, dir, config, permissions, List.of(dir.resolve("import-source")), clock),
                 TestUploads.providersApi(database, config, settings, accounts),
@@ -1097,9 +1106,12 @@ class DtoIpLeakTest {
         return me;
     }
 
-    private AuthApi invitingAuth(AuthApi auth, Permissions permissions, Config config) {
+    private AuthApi invitingAuth(AuthApi auth, Permissions permissions, Config config, MeApi me) {
         io.siggi.togethertunes.auth.Invites invites = new io.siggi.togethertunes.auth.Invites(database, clock);
         auth.invites(invites, new io.siggi.togethertunes.auth.InvitesApi(invites, permissions, config.publicBaseUrl()));
+        // The app login (docs/auth.md#app-login).
+        auth.appLogin(new io.siggi.togethertunes.auth.AppLoginApi(new io.siggi.togethertunes.auth.AppLogin(database, clock),
+                accounts, me, config.publicBaseUrl(), "test"));
         return auth;
     }
 
@@ -1132,7 +1144,11 @@ class DtoIpLeakTest {
                 "/api/rooms/" + f.roomSlug + "/search?q=video", "/api/rooms/" + f.roomSlug + "/youtube-search?q=found", "/api/rooms/" + f.roomSlug + "/search?all=1", "/api/rooms/" + f.roomSlug + "/history",
                 "/api/rooms/" + f.roomSlug + "/server-switches", "/api/rooms/" + f.roomSlug + "/overlay/layout", "/api/rooms/" + f.roomSlug + "/autoplay",
                 "/api/rooms/" + f.roomSlug + "/autoplay/playlists/" + f.playlistId, "/auth/oidc/nope/start",
-                "/auth/oidc/nope/callback?state=x&code=y", "/auth/popup-done?error=login_expired");
+                "/auth/oidc/nope/callback?state=x&code=y", "/auth/popup-done?error=login_expired", "/api/server-info",
+                "/api/oauth/authorize-check?response_type=code&client_id=togethertunes-app"
+                        + "&redirect_uri=togethertunes%3A%2F%2Fauth%2Fcallback&code_challenge=" + "c".repeat(43)
+                        + "&code_challenge_method=S256&device_name=Phone",
+                "/authorize?response_type=code&client_id=togethertunes-app");
         Set<String> getRoutes = new TreeSet<>();
         router.routes().stream().filter(r -> r.startsWith("GET ")).forEach(getRoutes::add);
         Set<String> swept = new TreeSet<>();
@@ -1199,6 +1215,17 @@ class DtoIpLeakTest {
                 "/api/auth/token", "{\"username\":\"alice\",\"password\":\"alice-password-2\"}"))
                 .get("token").getAsString(), V6_ALICE, false);
         expect(200, aliceFirst.withCookie(aliceAgain.cookie()), "GET", "/api/me", null);
+
+        // the app login (docs/auth.md#app-login): consent, then the token exchange (an app login session)
+        String redirect = json(expect(200, aliceAgain, "POST", "/api/oauth/authorize", "{\"response_type\":\"code\","
+                + "\"client_id\":\"togethertunes-app\",\"redirect_uri\":\"togethertunes://auth/callback\","
+                + "\"code_challenge\":\"E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM\",\"code_challenge_method\":\"S256\","
+                + "\"state\":\"s\",\"device_name\":\"Alice's phone\",\"decision\":\"allow\"}")).get("redirect").getAsString();
+        String appCode = redirect.substring(redirect.indexOf("code=") + 5, redirect.indexOf("&state="));
+        expect(200, anon.withForwarded(V6_ALICE), "POST", "/api/oauth/token", "grant_type=authorization_code&code="
+                + appCode + "&redirect_uri=togethertunes%3A%2F%2Fauth%2Fcallback&client_id=togethertunes-app"
+                + "&code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+                Map.of("Content-Type", "application/x-www-form-urlencoded"));
 
         // roles and users, administered by the admin
         String roleId = json(expect(201, admin, "POST", "/api/admin/roles",

@@ -529,6 +529,43 @@ abstract class MigrationContract {
         assertThrows(SQLException.class, () -> exec("SELECT shared_by_user_id FROM library_entries"));
     }
 
+    /**
+     * 0045 adds the app login's codes ({@code oauth_codes}, gone with their user) and labels sessions:
+     * existing sessions are no app logins ({@code label} and {@code app_client_id} {@code NULL}).
+     */
+    @Test
+    void appLoginCodesAndSessionLabels() throws SQLException {
+        List<Migration> files = MigrationRunner.loadClasspath(getClass().getClassLoader(),
+                MigrationRunner.CLASSPATH_ROOT, db.dialect());
+        Migration app = files.stream().filter(m -> m.name().contains("app_login")).findFirst().orElseThrow();
+        new MigrationRunner(db, files.stream().filter(m -> m.version() < app.version()).toList()).migrate();
+        exec("INSERT INTO users (id, username, display_name, created_at) VALUES ('u1', 'u1', 'U1', 1)");
+        exec("INSERT INTO sessions (id, user_id, token_hash, kind, created_at, last_seen_at, expires_at)"
+                + " VALUES ('s1', 'u1', 'h1', 'cookie', 1, 1, 1800000000000)");
+        new MigrationRunner(db, files).migrate();
+        exec("INSERT INTO sessions (id, user_id, token_hash, kind, created_at, last_seen_at, expires_at, label,"
+                + " app_client_id) VALUES ('s2', 'u1', 'h2', 'bearer', 1, 1, 1800000000000, 'Phone', 'togethertunes-app')");
+        exec("INSERT INTO oauth_codes (id, code_hash, user_id, client_id, redirect_uri, code_challenge, device_name,"
+                + " created_at, expires_at) VALUES ('c1', 'ch', 'u1', 'togethertunes-app', 'togethertunes://auth/callback',"
+                + " 'x', 'Phone', 1800000000000, 1800000060000)");
+        assertThrows(SQLException.class, () -> exec("INSERT INTO oauth_codes (id, code_hash, user_id, client_id,"
+                + " redirect_uri, code_challenge, device_name, created_at, expires_at) VALUES ('c2', 'ch', 'u1', 'a', 'b',"
+                + " 'x', 'Phone', 1, 2)"), "code hashes are unique");
+        Map<String, String> labels = new java.util.HashMap<>();
+        db.read(c -> {
+            try (Statement st = c.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT id, label, app_client_id FROM sessions")) {
+                while (rs.next()) {
+                    labels.put(rs.getString(1), rs.getString(2) + "/" + rs.getString(3));
+                }
+            }
+            return null;
+        });
+        assertEquals(Map.of("s1", "null/null", "s2", "Phone/togethertunes-app"), labels);
+        exec("DELETE FROM users WHERE id = 'u1'");
+        assertEquals(0, count("oauth_codes"));
+    }
+
     /** 0044 gives users a {@code deleted_at} (epoch ms): existing users are live ({@code NULL}). */
     @Test
     void userDeletedAtStartsEmpty() throws SQLException {

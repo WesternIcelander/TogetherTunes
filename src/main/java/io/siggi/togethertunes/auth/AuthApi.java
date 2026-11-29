@@ -68,6 +68,7 @@ public final class AuthApi {
     private final AuthRateLimits limits;
     private volatile Invites invites;
     private InvitesApi invitesApi;
+    private AppLoginApi appLoginApi;
 
     record RegisterRequest(String username, String password, String displayName, String invite) {
     }
@@ -110,9 +111,20 @@ public final class AuthApi {
         this.invitesApi = Objects.requireNonNull(api);
     }
 
+    /**
+     * Turns on the app login ({@code docs/auth.md#app-login}): {@code /api/server-info} and
+     * {@code /api/oauth/...} are served ({@link AppLoginApi}). Call before {@link #register}.
+     */
+    public void appLogin(AppLoginApi api) {
+        this.appLoginApi = Objects.requireNonNull(api);
+    }
+
     public void register(Router router) {
         if (invitesApi != null) {
             invitesApi.register(router);
+        }
+        if (appLoginApi != null) {
+            appLoginApi.register(router);
         }
         router.post("/api/auth/register", this::registerAccount, Hooks.rateLimit(limits.register()));
         router.post("/api/auth/login", this::login, Hooks.rateLimit(limits.login()));
@@ -169,6 +181,10 @@ public final class AuthApi {
         response.json(Map.of("user", userJson(account)));
     }
 
+    /**
+     * Logs out: deletes the session the request is authenticated with. With an app's bearer token
+     * that revokes exactly that token (the app's sign-out, {@code docs/auth.md#app-login}).
+     */
     private void logout(Request request, Response response) throws Exception {
         Actor actor = ActorResolver.actor(request);
         if (actor instanceof Actor.User user) {

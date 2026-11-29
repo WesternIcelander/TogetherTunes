@@ -164,6 +164,14 @@ class PermissionMatrixTest {
 
     // ------------------------------------------------------------------ the table
 
+    /** A valid app authorization request (docs/auth.md#app-login), as a query and as the consent page's body. */
+    private static final String APP_QUERY = "response_type=code&client_id=togethertunes-app"
+            + "&redirect_uri=http%3A%2F%2F127.0.0.1%3A5000%2Fcallback&code_challenge=" + "c".repeat(43)
+            + "&code_challenge_method=S256&state=s&device_name=Phone";
+    private static final String APP_AUTHORIZE_JSON = "{\"response_type\":\"code\",\"client_id\":\"togethertunes-app\","
+            + "\"redirect_uri\":\"http://127.0.0.1:5000/callback\",\"code_challenge\":\"" + "c".repeat(43) + "\","
+            + "\"code_challenge_method\":\"S256\",\"state\":\"s\",\"device_name\":\"Phone\",\"decision\":\"allow\"}";
+
     /** Every route, as {@code "METHOD pattern"} (see {@link Router#routes()}). Extend per milestone. */
     private static final List<Row> MATRIX = List.of(
             // Setup: done once the first account exists, whoever asks.
@@ -176,6 +184,17 @@ class PermissionMatrixTest {
             row("POST /api/auth/logout", c -> Call.post("/api/auth/logout", null), 204, 204, 204, 204),
             row("POST /api/auth/token", c -> Call.post("/api/auth/token", c.targetCredentialsJson()), 201, 201, 201, 201),
             row("GET /api/auth/providers", c -> Call.get("/api/auth/providers"), 200, 200, 200, 200),
+            // App login (AppLoginApi): server info and the check for anyone; only a user's cookie
+            // session authorizes; the token endpoint is open (an unknown code here).
+            row("GET /api/server-info", c -> Call.get("/api/server-info"), 200, 200, 200, 200),
+            row("GET /api/oauth/authorize-check", c -> Call.get("/api/oauth/authorize-check?" + APP_QUERY),
+                    200, 200, 200, 200),
+            row("POST /api/oauth/authorize", c -> Call.post("/api/oauth/authorize", APP_AUTHORIZE_JSON),
+                    401, 401, 200, 200),
+            row("POST /api/oauth/token", c -> Call.post("/api/oauth/token", "{\"grant_type\":\"authorization_code\","
+                    + "\"code\":\"nope\",\"redirect_uri\":\"http://127.0.0.1:5000/callback\","
+                    + "\"client_id\":\"togethertunes-app\",\"code_verifier\":\"" + "v".repeat(43) + "\"}"),
+                    400, 400, 400, 400),
             // Provider login (OidcLogin): always a redirect, to the provider or back with an error
             // (here: no such provider, or no such state).
             row("GET /auth/oidc/{slug}/start", c -> Call.get("/auth/oidc/nope/start"), 302, 302, 302, 302),
@@ -565,7 +584,7 @@ class PermissionMatrixTest {
         router = Main.router(config, staticFiles, actors,
                 new SetupApi(accounts, sessions, config.secureCookies(), limits),
                 invitingAuth(new AuthApi(accounts, sessions, settings, config.secureCookies(), limits),
-                        permissions, config),
+                        permissions, config, accounts, me),
                 new SessionsApi(sessions, accounts, config.secureCookies()),
                 me,
                 admin,
@@ -618,9 +637,12 @@ class PermissionMatrixTest {
         return me;
     }
 
-    private AuthApi invitingAuth(AuthApi auth, Permissions permissions, Config config) {
+    private AuthApi invitingAuth(AuthApi auth, Permissions permissions, Config config, Accounts accounts, MeApi me) {
         Invites invites = new Invites(database, clock);
         auth.invites(invites, new InvitesApi(invites, permissions, config.publicBaseUrl()));
+        // The app login (docs/auth.md#app-login).
+        auth.appLogin(new io.siggi.togethertunes.auth.AppLoginApi(new io.siggi.togethertunes.auth.AppLogin(database, clock),
+                accounts, me, config.publicBaseUrl(), "test"));
         return auth;
     }
 

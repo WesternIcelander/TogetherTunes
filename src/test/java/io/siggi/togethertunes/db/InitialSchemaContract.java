@@ -32,7 +32,8 @@ abstract class InitialSchemaContract {
     static final Map<String, List<String>> TABLES = new LinkedHashMap<>();
 
     static {
-        t("users", "id", "username", "display_name", "email", "created_at", "disabled");
+        t("users", "id", "username", "display_name", "email", "created_at", "disabled", "avatar_version",
+                "deleted_at");
         t("password_credentials", "user_id", "hash", "updated_at", "must_change");
         t("user_identities", "id", "user_id", "provider_id", "subject", "email", "created_at", "last_login_at");
         t("oidc_providers", "id", "slug", "display_name", "issuer", "client_id", "client_secret_enc", "scopes",
@@ -42,7 +43,9 @@ abstract class InitialSchemaContract {
         t("user_roles", "user_id", "role_id");
         t("user_settings", "user_id", "settings_json", "updated_at");
         t("sessions", "id", "user_id", "token_hash", "kind", "created_at", "last_seen_at", "expires_at",
-                "user_agent", "ip");
+                "user_agent", "ip", "label", "app_client_id");
+        t("oauth_codes", "id", "code_hash", "user_id", "client_id", "redirect_uri", "code_challenge", "device_name",
+                "created_at", "expires_at", "used_at", "session_id");
         t("guests", "id", "kind", "key_hash", "ip_last", "display_name", "name_chosen", "created_at",
                 "last_seen_at", "banned");
         t("settings", "key", "value_json");
@@ -55,11 +58,17 @@ abstract class InitialSchemaContract {
                 "media_type", "show_name", "season_number", "episode_number", "last_viewed_at", "pinned_at",
                 "pinned_by_user_id", "loudness_normalized", "artists_json", "album_artist", "track_no", "track_total",
                 "disc_no", "disc_total", "isrc", "release_date", "genre", "copyright", "label", "barcode",
-                "original_cleaned", "card_text");
+                "original_cleaned", "card_text", "cover_bars_checked");
         t("ingest_jobs", "id", "item_id", "kind", "state", "attempts", "progress", "created_at", "started_at",
                 "finished_at", "log", "tier", "edit_json");
         t("library_entries", "user_id", "item_id", "added_at", "via");
-        t("playlists", "id", "owner_id", "name", "description", "created_at", "updated_at", "builtin", "position");
+        t("playlists", "id", "owner_id", "name", "description", "created_at", "updated_at", "builtin", "position",
+                "import_persistent_id");
+        t("library_imports", "id", "user_id", "started_by_user_id", "source_json", "smart_playlists", "state",
+                "counts_json", "problems_json", "playlists_json", "error", "created_at", "updated_at", "started_at",
+                "finished_at");
+        t("library_import_tracks", "import_id", "position", "track_id", "path", "size", "content_id", "details_json",
+                "state", "reason", "item_id");
         t("playlist_entries", "id", "playlist_id", "item_id", "position", "added_at");
         t("item_links", "id", "item_id", "position", "kind", "target_item_id", "url", "label", "added_by", "added_at");
         t("rooms", "id", "slug", "name", "owner_id", "created_at", "visibility", "control_mode", "settings_json",
