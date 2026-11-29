@@ -178,7 +178,7 @@ public final class RoomHistory {
         String itemId = rs.getString(8);
         Library.ItemView item = Library.ItemView.read(rs, 8);
         return new Row(rs.getString(1), rs.getString(2), rs.getLong(3), item, by, rs.getString(7),
-                user ? (Boolean) (rs.getInt(21) != 0) : null, recent.contains(itemId));
+                user ? (Boolean) (rs.getInt(7 + Library.ItemView.COLUMN_COUNT + 1) != 0) : null, recent.contains(itemId));
     }
 
     /**

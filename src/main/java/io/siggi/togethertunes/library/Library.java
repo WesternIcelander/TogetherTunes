@@ -61,21 +61,34 @@ public final class Library {
      *                       video item of media type {@code audio})
      * @param mediaType      {@link MediaType} ({@code docs/media-types.md})
      * @param show           a {@code show}'s details, else {@code null}
+     * @param mediaVersion   {@code items.media_version}: the version of the item's media files
+     *                       ({@code /media/{id}/v/{N}/...}, the cover included); 0 before the first
+     *                       encode. An app compares it with the version of its stored copy
      */
     public record ItemView(String id, String kind, String title, String artist, String album, Long durationMs,
                            String source, String youtubeId, String status, boolean presentAsAudio,
-                           String mediaType, MediaType.Show show) {
+                           String mediaType, MediaType.Show show, int mediaVersion) {
         public ItemView(String id, String kind, String title, String artist, String album, Long durationMs,
                         String source, String youtubeId, String status, String mediaType, MediaType.Show show) {
-            this(id, kind, title, artist, album, durationMs, source, youtubeId, status,
-                    MediaType.presentAsAudio(kind, mediaType), mediaType, show);
+            this(id, kind, title, artist, album, durationMs, source, youtubeId, status, mediaType, show, 0);
         }
 
-        /** The {@code items} columns (13) {@link #read} reads, for the table alias {@code i}. */
+        public ItemView(String id, String kind, String title, String artist, String album, Long durationMs,
+                        String source, String youtubeId, String status, String mediaType, MediaType.Show show,
+                        int mediaVersion) {
+            this(id, kind, title, artist, album, durationMs, source, youtubeId, status,
+                    MediaType.presentAsAudio(kind, mediaType), mediaType, show, mediaVersion);
+        }
+
+        /**
+         * The {@code items} columns (14) {@link #read} reads, for the table alias {@code i}. A
+         * change to one of them must also be a column of the {@code items_sync} trigger (migration
+         * 0047), so the offline sync sees it ({@link LibrarySync}).
+         */
         public static final String COLUMNS = "i.id, i.kind, i.title, i.artist, i.album, i.duration_ms, i.source,"
-                + " i.youtube_id, i.status, " + MediaType.columns("i");
+                + " i.youtube_id, i.status, " + MediaType.columns("i") + ", i.media_version";
         /** How many columns {@link #COLUMNS} has. */
-        public static final int COLUMN_COUNT = 13;
+        public static final int COLUMN_COUNT = 14;
 
         /** The item from the {@link #COLUMNS} starting at {@code first}. */
         public static ItemView read(java.sql.ResultSet rs, int first) throws SQLException {
@@ -84,7 +97,8 @@ public final class Library {
             return new ItemView(rs.getString(first), rs.getString(first + 1), rs.getString(first + 2),
                     rs.getString(first + 3), rs.getString(first + 4), durationMs, rs.getString(first + 6),
                     rs.getString(first + 7), rs.getString(first + 8),
-                    MediaType.effective(rs.getString(first + 1), rs.getString(first + 9)), MediaType.show(rs, first + 9));
+                    MediaType.effective(rs.getString(first + 1), rs.getString(first + 9)), MediaType.show(rs, first + 9),
+                    rs.getInt(first + 13));
         }
     }
 
@@ -282,7 +296,7 @@ public final class Library {
                         if (items.size() == limit) {
                             lastKey.clear();
                             if (sort.column() != null) {
-                                Object key = ListSort.read(rs, 16, keyType);
+                                Object key = ListSort.read(rs, ItemView.COLUMN_COUNT + 3, keyType);
                                 lastKey.add(key == null ? 1L : 0L);
                                 lastKey.add(key);
                             }
@@ -351,9 +365,13 @@ public final class Library {
         }
     }
 
-    private static Entry entry(ResultSet rs) throws SQLException {
+    /**
+     * The entry of a row starting with {@link ItemView#COLUMNS}, then {@code e.added_at} and
+     * {@code e.via} (the same JSON as {@code GET /api/library}; also {@link LibrarySync}).
+     */
+    static Entry entry(ResultSet rs) throws SQLException {
         ItemView item = ItemView.read(rs, 1);
-        return new Entry(item, rs.getLong(14), rs.getString(15));
+        return new Entry(item, rs.getLong(ItemView.COLUMN_COUNT + 1), rs.getString(ItemView.COLUMN_COUNT + 2));
     }
 
     private record ItemRow(String source, String youtubeId, String status) {
@@ -551,6 +569,11 @@ public final class Library {
             References.touch(c, itemId, now);
         }
         return n > 0;
+    }
+
+    /** The offline sync of this library's database ({@code GET /api/library/changes}). */
+    public LibrarySync sync() {
+        return new LibrarySync(db, clock);
     }
 
     /** The server's add listener, for callers that add with {@link #addRequested(Connection, String, String, String, long)}. */

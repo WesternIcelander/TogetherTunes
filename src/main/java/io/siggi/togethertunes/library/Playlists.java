@@ -82,15 +82,18 @@ public final class Playlists {
     /**
      * A playlist without its entries. {@code description} is {@code null} when there is none;
      * {@code builtin} is {@code null} for an ordinary playlist, {@value #BUILTIN_LIKES} for Liked
-     * Songs.
+     * Songs. {@code version} only grows, and moves whenever anything {@code GET
+     * /api/playlists/{id}} shows changes (name, description, entries added, removed or moved, an
+     * entry's item; {@code docs/apps.md#offline-sync}): the larger of {@code playlists.version} and
+     * its items' {@code sync_version}, both set by triggers ({@link LibrarySync}).
      */
     public record Playlist(String id, String name, String description, int entryCount, long createdAt,
-                           long updatedAt, String builtin) {
+                           long updatedAt, String builtin, long version) {
     }
 
     /** A playlist with its entries, in order. */
     public record PlaylistPage(String id, String name, String description, int entryCount, long createdAt,
-                               long updatedAt, String builtin, List<Entry> entries) {
+                               long updatedAt, String builtin, long version, List<Entry> entries) {
     }
 
     /** One entry: its own id (the same item can be in a playlist more than once), the item, when added. */
@@ -184,15 +187,49 @@ public final class Playlists {
 
     // ------------------------------------------------------------------ playlists
 
+    /**
+     * A playlist's version, as two columns for the alias {@code p} (read with {@link #version(ResultSet,
+     * int)}): {@code playlists.version} and the newest {@code sync_version} of its items.
+     */
+    private static final String VERSION = "p.version, (SELECT MAX(vi.sync_version) FROM playlist_entries ve"
+            + " JOIN items vi ON vi.id = ve.item_id WHERE ve.playlist_id = p.id)";
     private static final String SUMMARY = "SELECT p.id, p.name, p.description, p.created_at, p.updated_at,"
-            + " (SELECT COUNT(*) FROM playlist_entries e WHERE e.playlist_id = p.id), p.builtin, p.position"
-            + " FROM playlists p";
+            + " (SELECT COUNT(*) FROM playlist_entries e WHERE e.playlist_id = p.id), p.builtin, p.position, "
+            + VERSION + " FROM playlists p";
     /** 0 for the built-in playlist (listed first), 1 for the others. */
     private static final String RANK = "(CASE WHEN p.builtin IS NULL THEN 1 ELSE 0 END)";
 
     private static Playlist summary(ResultSet rs) throws SQLException {
         return new Playlist(rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(6), rs.getLong(4),
-                rs.getLong(5), rs.getString(7));
+                rs.getLong(5), rs.getString(7), version(rs, 9));
+    }
+
+    /** The two columns of {@link #VERSION} at {@code index}: the playlist's version. */
+    private static long version(ResultSet rs, int index) throws SQLException {
+        return Math.max(rs.getLong(index), rs.getLong(index + 1));
+    }
+
+    /**
+     * The playlist's version ({@link Playlist#version}), cheaply (no entries read): for
+     * {@code If-None-Match}.
+     *
+     * @throws HttpError {@code 404 playlist_not_found}
+     */
+    public long version(String ownerId, String playlistId) throws SQLException {
+        Long v = db.read(c -> {
+            try (PreparedStatement ps = c.prepareStatement("SELECT " + VERSION
+                    + " FROM playlists p WHERE p.id = ? AND p.owner_id = ?")) {
+                ps.setString(1, playlistId);
+                ps.setString(2, ownerId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next() ? version(rs, 1) : null;
+                }
+            }
+        });
+        if (v == null) {
+            throw playlistNotFound();
+        }
+        return v;
     }
 
     /**
@@ -291,7 +328,7 @@ public final class Playlists {
                 }
             }
             insert(c, id, ownerId, cleanName, cleanDescription, null, top, now);
-            return new Playlist(id, cleanName, cleanDescription, 0, now, now, null);
+            return summary(c, ownerId, id);
         });
     }
 
@@ -345,7 +382,7 @@ public final class Playlists {
             }
         }
         return new PlaylistPage(p.id(), p.name(), p.description(), entries.size(), p.createdAt(),
-                p.updatedAt(), p.builtin(), List.copyOf(entries));
+                p.updatedAt(), p.builtin(), p.version(), List.copyOf(entries));
     }
 
     private static Playlist summary(Connection c, String ownerId, String playlistId) throws SQLException {
@@ -389,7 +426,7 @@ public final class Playlists {
                 ps.setString(4, playlistId);
                 ps.executeUpdate();
             }
-            return new Playlist(before.id(), name, description, before.entryCount(), before.createdAt(), now, null);
+            return summary(c, ownerId, playlistId);
         });
     }
 

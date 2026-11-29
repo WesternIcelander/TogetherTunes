@@ -335,6 +335,7 @@ class PermissionMatrixTest {
             // The caller's own library: users only (guests have no library).
             row("GET /api/library", c -> Call.get("/api/library?q=song&kind=audio"), 401, 401, 200, 200),
             row("GET /api/library/shows", c -> Call.get("/api/library/shows"), 401, 401, 200, 200),
+            row("GET /api/library/changes", c -> Call.get("/api/library/changes?since=1"), 401, 401, 200, 200),
             row("GET /api/library/uncategorized", c -> Call.get("/api/library/uncategorized?limit=1"),
                     401, 401, 200, 200),
             row("PUT /api/library/{itemId}", c -> Call.put("/api/library/" + c.itemId(), null), 401, 401, 201, 201),

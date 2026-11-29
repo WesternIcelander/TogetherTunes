@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import io.siggi.togethertunes.auth.Actor;
 import io.siggi.togethertunes.auth.ActorResolver;
+import io.siggi.togethertunes.http.ETags;
 import io.siggi.togethertunes.http.HttpError;
 import io.siggi.togethertunes.http.Request;
 import io.siggi.togethertunes.http.Response;
@@ -20,7 +21,11 @@ import java.util.Set;
  * The caller's playlists ({@code docs/api.md#items-libraries-playlists-sharing},
  * {@link Playlists}). Users only: guests and anonymous callers get {@code 401 not_authenticated}.
  * Someone else's playlist is {@code 404 playlist_not_found}. Responses are
- * {@code Cache-Control: no-store}.
+ * {@code Cache-Control: no-store}, except the three reads an app revalidates ({@code GET
+ * /api/playlists}, {@code GET /api/playlists/{id}}, {@code GET /api/me/likes}): {@code
+ * Cache-Control: no-cache, private} with a strong {@code ETag} ({@link ETags}; {@code "p<version>"}
+ * for one playlist, a hash of the page for the list) and {@code 304} on a matching
+ * {@code If-None-Match} ({@code docs/apps.md#offline-sync}).
  *
  * <ul>
  *   <li>{@code GET /api/playlists?cursor=&limit=} → {@code {"items": [playlist], "nextCursor"?}}:
@@ -69,7 +74,7 @@ import java.util.Set;
  *       library).</li>
  * </ul>
  * A playlist is {@code {"id", "name", "description"?, "entryCount", "createdAt", "updatedAt",
- * "builtin"?}} ({@code builtin}: {@code "likes"} for Liked Songs);
+ * "builtin"?, "version"}} ({@link Playlists.Playlist#version}) ({@code builtin}: {@code "likes"} for Liked Songs);
  * an entry is {@code {"id", "item": {…as in the library…}, "addedAt"}}. Body errors: {@code 400
  * invalid_name} / {@code name_too_long} (over {@value Playlists#NAME_MAX} characters),
  * {@code invalid_description} / {@code description_too_long} (over
@@ -133,8 +138,8 @@ public final class PlaylistsApi {
         }
         String cursor = request.query("cursor");
         Playlists.Page page = playlists.list(user.userId(), cursor == null || cursor.isEmpty() ? null : cursor, limit);
-        response.header("Cache-Control", "no-store");
-        response.json(page);
+        // The tag covers the whole page (ids, order, names, versions, ...).
+        ETags.json(request, response, "l", page);
     }
 
     private void create(Request request, Response response) throws Exception {
@@ -153,8 +158,13 @@ public final class PlaylistsApi {
 
     private void get(Request request, Response response) throws Exception {
         Actor.User user = user(request);
-        Playlists.PlaylistPage page = playlists.get(user.userId(), request.pathParam("id"));
-        response.header("Cache-Control", "no-store");
+        String id = request.pathParam("id");
+        // The version covers everything the playlist shows, so a match needs no entries read.
+        if (ETags.notModified(request, response, ETags.of("p", playlists.version(user.userId(), id)))) {
+            return;
+        }
+        Playlists.PlaylistPage page = playlists.get(user.userId(), id);
+        response.header("ETag", ETags.of("p", page.version()));
         response.json(page);
     }
 
@@ -241,8 +251,10 @@ public final class PlaylistsApi {
 
     private void likes(Request request, Response response) throws Exception {
         Actor.User user = user(request);
-        response.header("Cache-Control", "no-store");
-        response.json(playlists.likes(user.userId()));
+        Playlists.PlaylistPage page = playlists.likes(user.userId());
+        if (!ETags.notModified(request, response, ETags.of("p", page.version()))) {
+            response.json(page);
+        }
     }
 
     private void liked(Request request, Response response) throws Exception {

@@ -258,6 +258,16 @@ public final class UserPurge {
                 throw notFound(); // purged by someone else meanwhile
             }
         }
+        // The library's offline sync state (docs/apps.md#offline-sync): the removal tombstones (the
+        // library entries cascading away with the user row make some) and the sync floor.
+        for (String sql : new String[] {
+                "DELETE FROM library_removals WHERE user_id = ?",
+                "DELETE FROM library_sync_floors WHERE user_id = ?"}) {
+            try (PreparedStatement ps = c.prepareStatement(sql)) {
+                ps.setString(1, userId);
+                ps.executeUpdate();
+            }
+        }
         AuditLog.write(c, now, actorUserId, null, ip, AUDIT_PURGED, userId, details);
         return true;
     }

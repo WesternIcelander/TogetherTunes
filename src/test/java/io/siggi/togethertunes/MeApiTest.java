@@ -91,6 +91,7 @@ class MeApiTest {
                 permissions, actors, tickets, clock);
         MeApi me = new MeApi(accounts, users, permissions, guests, settings, tickets);
         me.userSettings(new UserSettingsApi(new UserSettings(database, clock)));
+        me.libraryVersions(new io.siggi.togethertunes.library.LibrarySync(database, clock)::libraryVersion);
         server = WebServer.start("127.0.0.1", 0, Main.router(config, staticFiles, actors,
                 new SetupApi(accounts, sessions, config.secureCookies(), limits),
                 new AuthApi(accounts, sessions, settings, config.secureCookies(), limits),
@@ -393,6 +394,8 @@ class MeApiTest {
         assertFalse(me.get("isGuest").getAsBoolean());
         assertTrue(me.getAsJsonArray("roles").toString().contains("admin"));
         assertTrue(me.getAsJsonArray("permissions").toString().contains("admin.users"), me.toString());
+        // The library's offline sync version (docs/apps.md#offline-sync): at least 1, users only.
+        assertEquals(io.siggi.togethertunes.library.LibrarySync.FIRST_VERSION, me.get("libraryVersion").getAsLong());
         assertError("already_logged_in", call(409, "POST", "/api/me/guest", null, admin));
         assertError("not_a_guest", call(409, "PATCH", "/api/me/guest", "{\"name\":\"Night Owl\"}", admin));
         assertEquals(0, count("SELECT COUNT(*) FROM guests"));

@@ -341,6 +341,11 @@ public final class Main {
         IdentityTickets identityTickets = new IdentityTickets();
         Guests guests = new Guests(database, settings, config.secureCookies());
         MeApi me = new MeApi(accounts, users, permissions, guests, settings, identityTickets);
+        // The library's offline sync (docs/apps.md#offline-sync): GET /api/me's libraryVersion,
+        // and the retention sweeper deletes old removal tombstones (below).
+        io.siggi.togethertunes.library.LibrarySync librarySync = new io.siggi.togethertunes.library.LibrarySync(
+                database, Clock.systemUTC());
+        me.libraryVersions(librarySync::libraryVersion);
         // The user's own preferences (GET/PATCH /api/me/settings).
         me.userSettings(new UserSettingsApi(new UserSettings(database)));
         // Profile pictures (PUT/DELETE /api/me/avatar, /avatars/{id}.jpg); rooms are told below.
@@ -758,6 +763,7 @@ public final class Main {
         retention.alsoRun("deleted old audit log rows", new io.siggi.togethertunes.retention.AuditRetention(
                 database, settings::retentionAuditDays, Clock.systemUTC())::sweep);
         retention.alsoRun("purged deleted users", userPurge::purgeUnaudited);
+        retention.alsoRun("swept old library removal tombstones", librarySync::sweep);
         retention.start();
         // Starts the enabled RTMP pushes, then re-checks every 10 s.
         outputControl.start();

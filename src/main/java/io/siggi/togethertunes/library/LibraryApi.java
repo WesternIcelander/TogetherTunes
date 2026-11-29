@@ -43,21 +43,32 @@ import java.util.Objects;
  *       failed YouTube item is fetched again, which needs {@code library.youtube} (and
  *       {@code ytdlp.enabled}: {@code 403 feature_disabled}).</li>
  *   <li>{@code DELETE /api/library/{itemId}} → {@code 204}; {@code 404 not_in_library}.</li>
+ *   <li>{@code GET /api/library/changes?since=&cursor=&limit=} → {@code {"libraryVersion", "full":
+ *       false, "upserted": [entry], "removed": [itemId], "nextCursor"?}} or {@code {"libraryVersion",
+ *       "full": true}} ({@link LibrarySync#changes}, {@code docs/apps.md#offline-sync}): the entries
+ *       added or changed after the {@code libraryVersion} {@code since} (as above, oldest change
+ *       first), and on the first page the items removed; {@code limit}
+ *       1..{@value LibrarySync#CHANGES_MAX}, default {@value LibrarySync#CHANGES_DEFAULT}. {@code 400
+ *       invalid_since} (missing or not a number), {@code invalid_cursor}, {@code invalid_limit}.</li>
  * </ul>
  * An entry is {@code {"item": {"id", "kind", "title", "artist"?, "album"?, "durationMs"?,
- * "source", "youtubeId"?, "status", "presentAsAudio"}, "addedAt", "via"}}.
+ * "source", "youtubeId"?, "status", "presentAsAudio", "mediaType", "show"?, "mediaVersion"}, "addedAt",
+ * "via"}}.
  */
 public final class LibraryApi {
     private final Library library;
     private final AddMediaPolicy policy;
+    private final LibrarySync sync;
 
     public LibraryApi(Library library, AddMediaPolicy policy) {
         this.library = Objects.requireNonNull(library);
         this.policy = Objects.requireNonNull(policy);
+        this.sync = library.sync();
     }
 
     public void register(Router router) {
         router.get("/api/library", this::list);
+        router.get("/api/library/changes", this::changes);
         router.get("/api/library/shows", this::shows);
         router.get("/api/library/uncategorized", this::uncategorized);
         router.put("/api/library/{itemId}", this::add);
@@ -92,6 +103,33 @@ public final class LibraryApi {
     }
 
     private record Uncategorized(java.util.List<Library.Entry> items, String nextCursor, long total) {
+    }
+
+    /** The offline sync's "what changed since" ({@link LibrarySync#changes}). */
+    private void changes(Request request, Response response) throws Exception {
+        Actor.User user = user(request);
+        String sinceParam = request.query("since");
+        long since;
+        try {
+            since = Long.parseLong(sinceParam == null ? "" : sinceParam);
+        } catch (NumberFormatException e) {
+            throw new HttpError(400, "invalid_since", "since must be a libraryVersion");
+        }
+        int limit = LibrarySync.CHANGES_DEFAULT;
+        String limitParam = request.query("limit");
+        if (limitParam != null && !limitParam.isEmpty()) {
+            try {
+                limit = Integer.parseInt(limitParam);
+            } catch (NumberFormatException e) {
+                limit = -1;
+            }
+            if (limit < 1 || limit > LibrarySync.CHANGES_MAX) {
+                throw new HttpError(400, "invalid_limit", "limit must be 1.." + LibrarySync.CHANGES_MAX);
+            }
+        }
+        LibrarySync.Changes changes = sync.changes(user.userId(), since, emptyToNull(request.query("cursor")), limit);
+        response.header("Cache-Control", "no-store");
+        response.json(changes);
     }
 
     /** {@code sort=} and {@code order=} ({@link ListSort}). */

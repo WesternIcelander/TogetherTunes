@@ -66,6 +66,13 @@ public final class MeApi {
     private UserSettingsApi userSettings;
     private AvatarsApi avatars;
     private AccountDeleter accountDeleter;
+    private LibraryVersions libraryVersions;
+
+    /** A user's {@code libraryVersion} (the library's offline sync, {@code docs/apps.md#offline-sync}). */
+    @FunctionalInterface
+    public interface LibraryVersions {
+        long of(String userId) throws java.sql.SQLException;
+    }
 
     record DeleteRequest(String password, String username) {
     }
@@ -85,6 +92,11 @@ public final class MeApi {
         this.guests = Objects.requireNonNull(guests);
         this.settings = Objects.requireNonNull(settings);
         this.tickets = Objects.requireNonNull(tickets);
+    }
+
+    /** {@code GET /api/me} gives a user's {@code libraryVersion} from {@code versions}; call before {@link #register}. */
+    public void libraryVersions(LibraryVersions versions) {
+        this.libraryVersions = Objects.requireNonNull(versions);
     }
 
     /** Also serves {@code /api/me/settings} ({@link UserSettingsApi}); call before {@link #register}. */
@@ -154,6 +166,9 @@ public final class MeApi {
                 held.add(p.wireName());
             }
             out.put("permissions", held);
+            if (libraryVersions != null) {
+                out.put("libraryVersion", libraryVersions.of(user.userId()));
+            }
             return out;
         }
         if (actor instanceof Actor.Guest guest) {

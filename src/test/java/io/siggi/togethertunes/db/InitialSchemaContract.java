@@ -60,12 +60,15 @@ abstract class InitialSchemaContract {
                 "media_type", "show_name", "season_number", "episode_number", "last_viewed_at", "pinned_at",
                 "pinned_by_user_id", "loudness_normalized", "artists_json", "album_artist", "track_no", "track_total",
                 "disc_no", "disc_total", "isrc", "release_date", "genre", "copyright", "label", "barcode",
-                "original_cleaned", "card_text", "cover_bars_checked");
+                "original_cleaned", "card_text", "cover_bars_checked", "sync_version");
         t("ingest_jobs", "id", "item_id", "kind", "state", "attempts", "progress", "created_at", "started_at",
                 "finished_at", "log", "tier", "edit_json");
-        t("library_entries", "user_id", "item_id", "added_at", "via");
+        t("library_entries", "user_id", "item_id", "added_at", "via", "version");
+        t("library_removals", "user_id", "item_id", "version", "removed_at");
+        t("library_sync_floors", "user_id", "version");
+        t("sync_state", "id", "version");
         t("playlists", "id", "owner_id", "name", "description", "created_at", "updated_at", "builtin", "position",
-                "import_persistent_id");
+                "import_persistent_id", "version");
         t("library_imports", "id", "user_id", "started_by_user_id", "source_json", "smart_playlists", "state",
                 "counts_json", "problems_json", "playlists_json", "error", "created_at", "updated_at", "started_at",
                 "finished_at");

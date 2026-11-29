@@ -468,7 +468,7 @@ abstract class RequestSearchContract {
             RequestSearch.Page page = search.search(carol, roomId, null, null, null, 50, all);
             JsonObject json = Json.GSON.toJsonTree(page).getAsJsonObject();
             Set<String> allowed = Set.of("id", "kind", "title", "artist", "album", "durationMs", "source",
-                    "youtubeId", "status", "presentAsAudio", "mediaType", "show");
+                    "youtubeId", "status", "presentAsAudio", "mediaType", "show", "mediaVersion");
             for (JsonElement e : json.getAsJsonArray("items")) {
                 for (String key : e.getAsJsonObject().keySet()) {
                     assertFalse(!allowed.contains(key), "unexpected field " + key + " in " + e);

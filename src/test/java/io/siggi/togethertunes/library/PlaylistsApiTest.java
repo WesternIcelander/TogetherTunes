@@ -144,7 +144,8 @@ class PlaylistsApiTest {
         assertEquals(0, p.get("entryCount").getAsInt());
         assertEquals(clock.millis(), p.get("createdAt").getAsLong());
         assertEquals(clock.millis(), p.get("updatedAt").getAsLong());
-        assertEquals(6, p.size(), p.toString());
+        assertTrue(p.get("version").getAsLong() >= 1);
+        assertEquals(7, p.size(), p.toString());
 
         String song = item("Song", "ready", null);
         clock.advance(1000);
@@ -433,5 +434,74 @@ class PlaylistsApiTest {
             expectError(401, "not_authenticated", call(null, call[0], call[1], call[2]));
         }
         assertEquals(List.of(likesId, b, c, a), playlistIds(alice));
+    }
+
+    private HttpResponse<String> conditional(String path, String etag) throws Exception {
+        return http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + path))
+                .header("Authorization", "Bearer " + alice).header("If-None-Match", etag).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    /** The offline sync's revalidation (docs/apps.md#offline-sync): ETags, 304s, no-cache. */
+    @Test
+    void playlistsRevalidateWithETags() throws Exception {
+        String id = json(call(alice, "POST", "/api/playlists", "{\"name\":\"Mix\"}")).get("id").getAsString();
+        // One playlist: "p<version>", the version in the body too.
+        HttpResponse<String> got = call(alice, "GET", "/api/playlists/" + id, null);
+        assertEquals(200, got.statusCode(), got.body());
+        long version = json(got).get("version").getAsLong();
+        String etag = got.headers().firstValue("ETag").orElseThrow();
+        assertEquals("\"p" + version + "\"", etag);
+        assertEquals("no-cache, private", got.headers().firstValue("Cache-Control").orElse(""));
+        HttpResponse<String> same = conditional("/api/playlists/" + id, etag);
+        assertEquals(304, same.statusCode());
+        assertEquals("", same.body());
+        assertEquals(etag, same.headers().firstValue("ETag").orElse(""));
+        assertEquals(304, conditional("/api/playlists/" + id, "\"x\", W/" + etag).statusCode());
+        // The list: a tag over the page.
+        HttpResponse<String> list = call(alice, "GET", "/api/playlists", null);
+        String listTag = list.headers().firstValue("ETag").orElseThrow();
+        assertEquals("no-cache, private", list.headers().firstValue("Cache-Control").orElse(""));
+        assertEquals(version, json(list).getAsJsonArray("items").get(0).getAsJsonObject().get("version").getAsLong());
+        assertEquals(304, conditional("/api/playlists", listTag).statusCode());
+        // An entry added: both change.
+        String song = item("Song", "ready", null);
+        assertEquals(201, call(alice, "POST", "/api/playlists/" + id + "/entries",
+                "{\"itemId\":\"" + song + "\"}").statusCode());
+        HttpResponse<String> changed = conditional("/api/playlists/" + id, etag);
+        assertEquals(200, changed.statusCode());
+        assertTrue(json(changed).get("version").getAsLong() > version);
+        String etag2 = changed.headers().firstValue("ETag").orElseThrow();
+        assertEquals(200, conditional("/api/playlists", listTag).statusCode());
+        // The item changes: the playlist does too.
+        db.write(c -> {
+            try (PreparedStatement ps = c.prepareStatement("UPDATE items SET title = 'Song 2' WHERE id = ?")) {
+                ps.setString(1, song);
+                ps.executeUpdate();
+            }
+            return null;
+        });
+        assertEquals(200, conditional("/api/playlists/" + id, etag2).statusCode());
+        // Reordering playlists changes the list's tag, not the playlist's.
+        String other = json(call(alice, "POST", "/api/playlists", "{\"name\":\"Other\"}")).get("id").getAsString();
+        HttpResponse<String> list2 = call(alice, "GET", "/api/playlists", null);
+        String listTag2 = list2.headers().firstValue("ETag").orElseThrow();
+        String etag3 = call(alice, "GET", "/api/playlists/" + id, null).headers().firstValue("ETag").orElseThrow();
+        assertEquals(204, call(alice, "PUT", "/api/playlists/order",
+                "{\"playlistIds\":[\"" + other + "\"],\"beforePlaylistId\":null}").statusCode());
+        assertEquals(200, conditional("/api/playlists", listTag2).statusCode());
+        assertEquals(304, conditional("/api/playlists/" + id, etag3).statusCode());
+        // Someone else's tag doesn't reveal the playlist.
+        HttpResponse<String> bobs = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port()
+                + "/api/playlists/" + id)).header("Authorization", "Bearer " + bob).header("If-None-Match", etag3)
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+        expectError(404, "playlist_not_found", bobs);
+        // Liked Songs.
+        HttpResponse<String> likes = call(alice, "GET", "/api/me/likes", null);
+        String likesTag = likes.headers().firstValue("ETag").orElseThrow();
+        assertEquals("\"p" + json(likes).get("version").getAsLong() + "\"", likesTag);
+        assertEquals(304, conditional("/api/me/likes", likesTag).statusCode());
+        assertEquals(201, call(alice, "PUT", "/api/me/likes/" + song, null).statusCode());
+        assertEquals(200, conditional("/api/me/likes", likesTag).statusCode());
     }
 }

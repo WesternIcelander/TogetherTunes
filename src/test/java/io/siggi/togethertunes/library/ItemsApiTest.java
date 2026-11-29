@@ -174,7 +174,8 @@ class ItemsApiTest {
         // alice's item, found by bob: item metadata and bob's own library flag, nothing about alice
         assertEquals(JsonParser.parseString("{\"items\":[{\"item\":{\"id\":\"" + song + "\",\"kind\":\"audio\","
                 + "\"title\":\"Song\",\"artist\":\"Artist\",\"source\":\"upload\",\"status\":\"ready\","
-                + "\"presentAsAudio\":false,\"mediaType\":\"audio\"},\"inYourLibrary\":false}]}"), json(r));
+                + "\"presentAsAudio\":false,\"mediaType\":\"audio\",\"mediaVersion\":0},\"inYourLibrary\":false}]}"),
+                json(r));
         assertFalse(r.body().contains(aliceId));
         assertTrue(json(call("GET", "/api/items/search", alice, null)).getAsJsonArray("items").get(0)
                 .getAsJsonObject().get("inYourLibrary").getAsBoolean());

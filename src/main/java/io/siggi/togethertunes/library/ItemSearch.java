@@ -269,12 +269,12 @@ public final class ItemSearch {
                 ListSort.bind(ps, params);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next() && items.size() <= limit) {
-                        Hit hit = new Hit(Library.ItemView.read(rs, 1), rs.getInt(14) != 0);
+                        Hit hit = new Hit(Library.ItemView.read(rs, 1), rs.getInt(Library.ItemView.COLUMN_COUNT + 1) != 0);
                         items.add(hit);
                         if (items.size() == limit) {
                             lastKey.clear();
                             if (sort.column() != null) {
-                                Object key = ListSort.read(rs, 15, keyType);
+                                Object key = ListSort.read(rs, Library.ItemView.COLUMN_COUNT + 2, keyType);
                                 lastKey.add(key == null ? 1L : 0L);
                                 lastKey.add(key);
                             }
@@ -323,7 +323,7 @@ public final class ItemSearch {
                 }
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
-                        items.add(new Hit(Library.ItemView.read(rs, 1), rs.getInt(14) != 0));
+                        items.add(new Hit(Library.ItemView.read(rs, 1), rs.getInt(Library.ItemView.COLUMN_COUNT + 1) != 0));
                     }
                 }
             }

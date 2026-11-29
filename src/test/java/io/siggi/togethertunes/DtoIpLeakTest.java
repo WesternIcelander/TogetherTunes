@@ -152,6 +152,7 @@ class DtoIpLeakTest {
             "io.siggi.togethertunes.library.Episodes$Season",
             "io.siggi.togethertunes.library.Episodes$Show",
             "io.siggi.togethertunes.library.LibraryApi$Shows",
+            "io.siggi.togethertunes.library.LibrarySync$Changes",
             "io.siggi.togethertunes.library.LibraryApi$Uncategorized",
             "io.siggi.togethertunes.overlay.CustomCards$Warning",
             "io.siggi.togethertunes.library.Playlists$Entry",
@@ -413,6 +414,7 @@ class DtoIpLeakTest {
             Map.entry("io.siggi.togethertunes.retention.RetentionSweeper$Limits", "the retention settings, read by the sweeper"),
             Map.entry("io.siggi.togethertunes.library.Library$Added", "add result; the API sends its entry"),
             Map.entry("io.siggi.togethertunes.library.Library$ItemRow", "item lookup"),
+            Map.entry("io.siggi.togethertunes.library.LibrarySync$Cursor", "the changes' paging position; sent as its string"),
             Map.entry("io.siggi.togethertunes.library.ListSort", "a list's sort, parsed from query parameters"),
             Map.entry("io.siggi.togethertunes.library.ListSort$Key", "an ORDER BY key (SQL)"),
             Map.entry("io.siggi.togethertunes.library.Playlists$Edit", "PATCH body, parsed"),
@@ -894,6 +896,9 @@ class DtoIpLeakTest {
         produced.add(io.siggi.togethertunes.overlay.CustomCards.warnings(800, 600,
                 io.siggi.togethertunes.config.OutputProfile.P720_30));
         produced.add(library.list(aliceId, null, null, null, Library.LIST_MAX));
+        // GET /api/library/changes: the entries changed since a version, and the removed ids
+        produced.add(library.sync().changes(aliceId, io.siggi.togethertunes.library.LibrarySync.FIRST_VERSION, null,
+                io.siggi.togethertunes.library.LibrarySync.CHANGES_MAX));
         for (Library.Entry e : library.list(aliceId, null, null, null, Library.LIST_MAX).items()) {
             Actor.User alice = new Actor.User(aliceId, "s", Actor.Via.BEARER);
             produced.add(items.get(alice, e.item().id(), new Items.Rights(true, true)));
@@ -1139,7 +1144,7 @@ class DtoIpLeakTest {
                 "/api/admin/users/" + f.aliceId + "/library-import/problems",
                 "/api/admin/library-import/uploads/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
                 "/api/uploads/" + f.uploadId, "/api/library",
-                "/api/library?q=video&kind=video", "/api/library/shows", "/api/library/shows?name=x", "/api/library/uncategorized", "/api/items/search", "/api/items/search?q=video", "/api/search", "/api/search?q=video", "/api/youtube/search?q=found", "/api/items/" + f.itemId, "/api/items/" + f.itemId + "/job",
+                "/api/library?q=video&kind=video", "/api/library/shows", "/api/library/shows?name=x", "/api/library/uncategorized", "/api/library/changes?since=1", "/api/items/search", "/api/items/search?q=video", "/api/search", "/api/search?q=video", "/api/youtube/search?q=found", "/api/items/" + f.itemId, "/api/items/" + f.itemId + "/job",
                 "/api/items/" + f.itemId + "/lookup/expired/cover",
                 "/api/playlists", "/api/playlists/" + f.playlistId, "/api/me/likes", "/api/me/likes/" + f.itemId,
                 "/api/library/" + f.itemId + "/playlists",

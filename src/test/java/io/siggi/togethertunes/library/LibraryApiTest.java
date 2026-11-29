@@ -2,6 +2,7 @@ package io.siggi.togethertunes.library;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -507,5 +508,66 @@ class LibraryApiTest {
         HttpResponse<String> refetch = call("PUT", "/api/library/" + yt, true);
         assertEquals(201, refetch.statusCode(), refetch.body());
         assertEquals("pending", json(refetch).getAsJsonObject("item").get("status").getAsString());
+    }
+
+    /** {@code GET /api/library/changes} (docs/apps.md#offline-sync). */
+    @Test
+    void changesSinceAVersion() throws Exception {
+        HttpResponse<String> first = call("GET", "/api/library/changes?since=1", true);
+        assertEquals(200, first.statusCode(), first.body());
+        assertEquals("no-store", first.headers().firstValue("Cache-Control").orElse(""));
+        JsonObject empty = json(first);
+        long v0 = empty.get("libraryVersion").getAsLong();
+        assertEquals(1, v0);
+        assertFalse(empty.get("full").getAsBoolean());
+        assertEquals(0, empty.getAsJsonArray("upserted").size());
+        assertEquals(0, empty.getAsJsonArray("removed").size());
+        assertFalse(empty.has("nextCursor"));
+
+        String a = item("A", "ready", null);
+        String b = item("B", "ready", null);
+        assertEquals(201, call("PUT", "/api/library/" + a, true).statusCode());
+        assertEquals(201, call("PUT", "/api/library/" + b, true).statusCode());
+        JsonObject page1 = json(call("GET", "/api/library/changes?since=" + v0 + "&limit=1", true));
+        long v1 = page1.get("libraryVersion").getAsLong();
+        assertTrue(v1 > v0);
+        JsonObject entry = page1.getAsJsonArray("upserted").get(0).getAsJsonObject();
+        // The same entry GET /api/library sends.
+        JsonObject listed = null;
+        for (var e : json(call("GET", "/api/library", true)).getAsJsonArray("items")) {
+            if (e.getAsJsonObject().getAsJsonObject("item").get("id").getAsString().equals(a)) {
+                listed = e.getAsJsonObject();
+            }
+        }
+        assertEquals(listed, entry);
+        assertEquals(0, entry.getAsJsonObject("item").get("mediaVersion").getAsInt());
+        String cursor = page1.get("nextCursor").getAsString();
+        JsonObject page2 = json(call("GET", "/api/library/changes?since=" + v0 + "&limit=1&cursor=" + cursor, true));
+        assertEquals(v1, page2.get("libraryVersion").getAsLong());
+        assertEquals(b, page2.getAsJsonArray("upserted").get(0).getAsJsonObject().getAsJsonObject("item")
+                .get("id").getAsString());
+        assertFalse(page2.has("nextCursor"));
+
+        assertEquals(204, call("DELETE", "/api/library/" + a, true).statusCode());
+        JsonObject removed = json(call("GET", "/api/library/changes?since=" + v1, true));
+        assertEquals(1, removed.getAsJsonArray("removed").size());
+        assertEquals(a, removed.getAsJsonArray("removed").get(0).getAsString());
+        assertEquals(0, removed.getAsJsonArray("upserted").size());
+
+        JsonObject full = json(call("GET", "/api/library/changes?since=999999999", true));
+        assertTrue(full.get("full").getAsBoolean());
+        assertEquals(removed.get("libraryVersion").getAsLong(), full.get("libraryVersion").getAsLong());
+        assertFalse(full.has("upserted"));
+        assertFalse(full.has("removed"));
+
+        for (String bad : List.of("", "?since=", "?since=x", "?since=1.5")) {
+            HttpResponse<String> r = call("GET", "/api/library/changes" + bad, true);
+            assertEquals(400, r.statusCode(), bad);
+            assertEquals("invalid_since", code(r), bad);
+        }
+        assertEquals("invalid_limit", code(call("GET", "/api/library/changes?since=1&limit=1001", true)));
+        assertEquals("invalid_limit", code(call("GET", "/api/library/changes?since=1&limit=0", true)));
+        assertEquals("invalid_cursor", code(call("GET", "/api/library/changes?since=1&cursor=nope", true)));
+        assertEquals(401, call("GET", "/api/library/changes?since=1", false).statusCode());
     }
 }
