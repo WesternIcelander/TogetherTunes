@@ -39,8 +39,49 @@ The M3 browser tests showed that WebKit (Safari, and every browser on iOS) is th
 - **Playlist change tracking:** playlists (and libraries) should be syncable incrementally, e.g. a version per playlist or a "changed since" query, so an app need not refetch a 500-entry playlist to learn that nothing changed.
 - **Purging is server-side only:** retention deletes the server's files; nothing may assume no copies exist elsewhere. A purged item keeps its id, so a device copy stays linked to it.
 - **Bearer-authenticated WebSockets without `Origin`:** keep accepting an upgrade with no `Origin` header and no cookie, authenticated by the first `{type:"auth"}` message ([auth.md](auth.md)); the Origin check exists to protect cookies, which native apps don't send.
-- **Login for apps:** designed in [auth.md](auth.md#app-login) (2026-11-29): authorization code with PKCE in the system browser, plus a device code fallback.
+- **Login for apps:** designed in [auth.md](auth.md#app-login) (2026-11-29): authorization code with PKCE in the system browser (built, see [Logging in](#logging-in)), plus a device code fallback.
 - **Item data for local playback:** whatever the web client needs to play a file correctly (e.g. `originalGainDb`, `presentAsAudio`, durations) must stay in the API, so an app can play its own copy the same way.
+
+### Logging in
+
+Built 2026-11-29 ([auth.md](auth.md#app-login), routes in [api.md](api.md#app-login)): authorization code with PKCE (RFC 7636, S256 only) in the system browser. The device code fallback comes in the next step.
+
+1. **Check the server:** `GET {url}/api/server-info` (no auth):
+   ```json
+   {"name": "TogetherTunes", "version": "1.0-SNAPSHOT", "apiVersion": 1,
+    "publicBaseUrl": "https://tunes.example", "iconUrl": "https://tunes.example/img/logo128.png",
+    "appLogin": {"authorize": "https://tunes.example/authorize", "token": "https://tunes.example/api/oauth/token",
+                 "scheme": "togethertunes", "tokenIdleSeconds": 2592000}}
+   ```
+   Use `publicBaseUrl` from here on if it differs from what the user typed.
+2. **Make a PKCE pair and a state:** `code_verifier` = 43–128 characters of `[A-Za-z0-9-._~]` (e.g. 32 random bytes, base64url without padding); `code_challenge` = base64url(SHA-256(verifier)) without padding; `state` = random, up to 512 printable ASCII characters.
+3. **Open the browser** (system browser: `ASWebAuthenticationSession` with callback scheme `togethertunes`, Custom Tabs, or the default browser with a loopback listener):
+   ```
+   https://tunes.example/authorize?response_type=code&client_id=togethertunes-app
+     &redirect_uri=http%3A%2F%2F127.0.0.1%3A53682%2Fcallback
+     &code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256
+     &state=af0ifjsldkj&device_name=Siggi%27s%20MacBook
+   ```
+   Allowed `redirect_uri` values, exactly: `http://127.0.0.1:{port}/callback`, `http://[::1]:{port}/callback` (desktop: listen on that port for one request), `togethertunes://auth/callback` (mobile). `localhost`, other paths, queries or fragments are refused with an error page (never a redirect). `device_name` (1–64 characters, optional; default "TogetherTunes app") is what Settings → Sessions shows ("App: Siggi's MacBook").
+4. **The browser comes back** to the redirect: `…/callback?code=<43 characters>&state=af0ifjsldkj` after Allow, or `…/callback?error=access_denied&state=af0ifjsldkj` after Deny. Check `state`. The code is valid for **60 s** and works **once**.
+5. **Exchange the code** (no cookies, no Origin needed):
+   ```
+   POST https://tunes.example/api/oauth/token
+   Content-Type: application/x-www-form-urlencoded
+
+   grant_type=authorization_code&code=<code>&redirect_uri=http%3A%2F%2F127.0.0.1%3A53682%2Fcallback
+     &client_id=togethertunes-app&code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+   ```
+   (JSON with the same fields works too.) → `200`, `Cache-Control: no-store`:
+   ```json
+   {"access_token": "<43 characters>", "token_type": "Bearer", "expires_in": 2592000,
+    "user": {"kind": "user", "id": "…", "username": "siggi", "displayName": "Siggi", "roles": ["admin"],
+             "mustChangePassword": false, "name": "Siggi", "isGuest": false, "hasPassword": true,
+             "avatarUrl": "/avatars/….jpg?v=…", "permissions": ["…"]}}
+   ```
+   `user` is exactly `GET /api/me`. Errors: `{"error": "invalid_grant", "error_description": "…"}` (`400 invalid_request`, `400 invalid_grant`, `400 unsupported_grant_type`, `401 invalid_client`). Using a code twice fails and revokes the token the first use gave, so never retry a successful exchange.
+6. **Use the token:** `Authorization: Bearer <access_token>` on the API and `/media/**`; on the WebSocket send `{"type": "auth", "token": "<access_token>"}` first. It expires after `expires_in` seconds **without use** (sliding; each use extends it). A `401` means it was revoked or expired: start again at step 2.
+7. **Sign out:** `POST /api/auth/logout` with the token → `204`; it revokes exactly that token.
 
 ### Server answers for the apps (2026-11-29)
 

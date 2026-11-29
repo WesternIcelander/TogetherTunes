@@ -275,6 +275,16 @@ Added 2026-11-29 (Siggi: "Accounts should be able to be deleted."; the rules are
 - **Everywhere else:** a deleted account shows as **"Deleted user"** (in italics, muted: `.actor-deleted` from `actorLabel`), with the grey deleted-user circle and no link. Its open pages are logged out at once (the room socket's `kicked` `session_ended` makes the page start over at the front page; it does that for a revoked session or a disabled account too).
 - The texts, the modal checks and the request body are in the DOM-free `accountdelete.ts` (`accountdelete.test.mjs`, `AccountDeleteJsTest`); `promptModal` gained `password`, `danger` and an async `action` whose error keeps the modal open.
 
+## App login consent
+
+Added 2026-11-29 for the apps ([auth.md](auth.md#app-login), [apps.md](apps.md)). No drawing; it follows the existing design (the login view's form style).
+
+- **`/authorize`** (view `authorize`, `authorize.ts`; account tab on a phone): the app opens it in the system browser with its authorization request as the query. The page first asks the server (`GET /api/oauth/authorize-check`): an invalid request shows an **error page** ("This login request asks to return to an address that isn't allowed.", "Start the login again from the app.") and never redirects; not signed in (or a guest) → the login view with `next` back to the full `/authorize?…` (password, OIDC and plain-OAuth logins all come back; register keeps the `next`); a temporary password → the change-password view first, then back.
+- **Consent:** heading "Authorize app", "Allow the TogetherTunes app on "*device name*" to use your account?", the account's picture (or letter circle), display name and username, a line that the app can use the account until it signs out or is revoked in Settings → Sessions, **Allow** and **Deny**, and "Not you? **Log out**" (logs out and goes to the login view with the same `next`). Allow / Deny post the decision (`POST /api/oauth/authorize`) and follow the returned redirect back to the app (`location.assign`), showing "Done. You can return to the app now." (or "Denied. …").
+- **Settings → Sessions** shows an app login as "App: *device name*" with kind "App" and the usual **Revoke**.
+- The document can't be framed (`Content-Security-Policy: frame-ancestors 'none'`, `X-Frame-Options: DENY` on the app's `index.html`).
+- Texts and request building are in the DOM-free `applogin.ts` (`applogin.test.mjs`, `AppLoginJsTest`). This view, the login and register views and what they load keep the iOS 15 / Safari 15.0 baseline ([apps.md](apps.md#when-the-app-ships)).
+
 ## Not designed yet
 
 Until Siggi draws them (2026-11-14), screens without a drawing **follow the existing design**: same header, sidebars, lists, ⋯ menus and dialogs as the drawn screens, and the mobile rules above. Missing so far: room settings, item page, search results, Movies, Shows, Videos, Uncategorized Items, the classify dialog, login/signup/setup and the guest name prompt, account and user settings, New Room, the song ⋯ menu, admin pages, loading/failed/empty states, colours and theme.

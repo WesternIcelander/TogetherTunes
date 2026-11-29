@@ -47,7 +47,15 @@ invites(id PK, code_hash UNIQUE,             -- auth.md#invites: single-use regi
       revoked_at NULL)                         -- pending = not used, not revoked, not expired
 
 sessions(id PK, user_id FK, token_hash UNIQUE, kind TEXT,              -- 'cookie' | 'bearer'
-      created_at, last_seen_at, expires_at, user_agent, ip)
+      created_at, last_seen_at, expires_at, user_agent, ip,
+      label NULL, app_client_id NULL)          -- app login (0045): device name; the app's client id (NULL: no app login)
+
+oauth_codes(id PK, code_hash UNIQUE,        -- app login codes (auth.md#app-login, 0045): SHA-256 of the code only
+      user_id FK ON DELETE CASCADE, client_id, -- bound to the user, the client ('togethertunes-app'),
+      redirect_uri, code_challenge,         -- the exact redirect and the PKCE S256 challenge
+      device_name, created_at, expires_at,  -- valid 60 s; swept 10 min after expiry
+      used_at NULL, session_id NULL)        -- single use; session_id: the bearer session its exchange made
+                                            -- (a second use revokes it, RFC 6749 §4.1.2)
 
 guests(id PK, kind TEXT,                    -- 'cookie' | 'ip'
       key_hash TEXT UNIQUE,                 -- SHA-256 of the cookie token, or of the normalised IP key
@@ -252,7 +260,7 @@ A deleted account ([auth.md](auth.md#deleting-an-account)) keeps its `users` row
 
 | Table / column | On account deletion |
 |---|---|
-| `password_credentials`, `user_identities`, `user_roles`, `sessions` (incl. API tokens), `user_settings` | deleted |
+| `password_credentials`, `user_identities`, `user_roles`, `sessions` (incl. API tokens and app logins), `oauth_codes`, `user_settings` | deleted |
 | `invites.created_by_user_id` | pending ones revoked (`revoked_at`); the rows stay, crediting "Deleted user" |
 | `invites.used_by_user_id` | kept |
 | `library_entries`, `playlists` (with Liked Songs) and their `playlist_entries` | deleted; their items get `last_referenced_at` = now (the retention clock starts) |
