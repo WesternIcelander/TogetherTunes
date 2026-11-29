@@ -30,7 +30,7 @@ The M3 browser tests showed that WebKit (Safari, and every browser on iOS) is th
   - It **caches** what plays and **pre-caches** upcoming queue entries.
   - Media is kept in two stores on the device: **pinned** (offline items) and a **purgeable cache** the OS may clear.
   - **Signing out deletes** that account's downloaded media.
-- **Server work this will need** (asked for by the `TTApp` session when its offline milestone comes up, not built yet): incremental library/playlist sync (a version per playlist or a "changed since" query; see "What the server must keep providing"), and **reporting plays made offline** later with the time they happened (a batched form of `POST /api/items/{id}/view` taking `playedAt`, so history and play counts stay right).
+- **Server work this needs** (shapes from the `TTApp` session; Siggi wants them built ahead of the app's offline milestone): incremental library/playlist sync (**built 2026-11-29**, see [Offline sync](#offline-sync)), and **reporting plays made offline** later with the time they happened (a batched `POST /api/me/plays` taking `playedAt`, so history and play counts stay right; next PLAN.md step).
 
 ### When the app ships
 
@@ -47,7 +47,7 @@ The M3 browser tests showed that WebKit (Safari, and every browser on iOS) is th
 ### What the server must keep providing
 
 - **File versions:** every media file served from `/media/{id}/…` should have a stable version a client can compare (a content hash in the item data, and a strong `ETag`), changing whenever the bytes change: a profile re-encode, or a purged YouTube item fetched again into the same row. Clients must be able to tell whether a stored copy is current. An outdated copy still plays in sync (all versions share one timeline), so it can be used until replaced. *(Mostly there since M4: `items.media_version` changes with every encode, including a refetch after a purge (it only grows), and `/media/{id}/v/{N}/…` never changes its bytes. An app can store N with its copy; a content hash could still be added.)*
-- **Playlist change tracking:** playlists (and libraries) should be syncable incrementally, e.g. a version per playlist or a "changed since" query, so an app need not refetch a 500-entry playlist to learn that nothing changed.
+- **Playlist change tracking:** playlists (and libraries) should be syncable incrementally, so an app need not refetch a 500-entry playlist to learn that nothing changed. *(Built 2026-11-29: [Offline sync](#offline-sync).)*
 - **Purging is server-side only:** retention deletes the server's files; nothing may assume no copies exist elsewhere. A purged item keeps its id, so a device copy stays linked to it.
 - **Bearer-authenticated WebSockets without `Origin`:** keep accepting an upgrade with no `Origin` header and no cookie, authenticated by the first `{type:"auth"}` message ([auth.md](auth.md)); the Origin check exists to protect cookies, which native apps don't send.
 - **Login for apps:** designed in [auth.md](auth.md#app-login) (2026-11-29): authorization code with PKCE in the system browser (built, see [Logging in](#logging-in)), plus a device code fallback (built, same section).
@@ -134,6 +134,45 @@ Built 2026-11-29 ([auth.md](auth.md#app-login), routes in [api.md](api.md#app-lo
 - **Sign-out:** `POST /api/auth/logout` with the app's own bearer token revokes that token (`204`).
 - **Token lifetime:** a bearer token expires after **30 days without use** (sliding; each use moves it, written at most once a minute). The token response carries `expires_in` and `/api/server-info` `appLogin.tokenIdleSeconds`, so an offline app can warn before it has to send the user back to `/authorize`.
 - **Guests in the app:** **no** (Siggi, 2026-11-29): the app can't be used signed out, so there are no guests and no anonymous use in the app; joining a room in the app needs an account. (The web keeps its guests.)
+
+### Offline sync
+
+Built 2026-11-29 (routes in [api.md](api.md), storage in [data-model.md](data-model.md#sync-versions)). The app keeps a local copy of the user's library and of every playlist and refreshes it cheaply.
+
+- **Versions** are integers that only grow, from one server-wide counter (a reset never repeats a number; a new playlist never reuses one). Store them as 64-bit integers and compare for equality (or "greater"); don't do arithmetic on them.
+  - **`libraryVersion`** (in `GET /api/me`, and in every `changes` answer): moves when an item is added to or removed from the user's library, when an entry's `addedAt`/`via` changes (library import), and when an item in it changes in a way its row shows: title, artist(s), album, `durationMs`, `kind`, `mediaType` and show details, `status` (also `purged`, and back to `pending` when a purged YouTube item is fetched again), `presentAsAudio`, **`mediaVersion`** (every re-encode or undo; it also names the cover, `/media/{id}/v/{N}/cover.jpg`). Every library entry's `item` now carries `mediaVersion`, so the app knows from the sync alone that its stored copy is outdated.
+  - **A playlist's `version`** (in every playlist object, Liked Songs included): moves on rename or description change, an entry added, removed or moved, and when one of its items changes as above. Reordering the user's playlists (`PUT /api/playlists/order`) moves no playlist's version (the list's ETag changes).
+- **Library:** `GET /api/library/changes?since=<libraryVersion>[&cursor=&limit=]` → `{libraryVersion, full: false, upserted: [entry], removed: [itemId], nextCursor?}`. `upserted` entries are exactly `GET /api/library`'s (same code), oldest change first, every media type; `removed` (first page only) lists items that left the library (re-added items come as upserts, not removals). Page with `nextCursor` (`limit` 1–1000, default 200, same `since`); `libraryVersion` is the same on every page (the version the first page was computed at), so **store it only after the last page**. Something that changes while you page comes in the next sync. **`{libraryVersion, full: true}`** means the server can't answer from `since` (below 1, newer than the server's, or older than the removal tombstones it keeps, 90 days): refetch the whole library with `GET /api/library` (paged) and then store the `libraryVersion` of the `full` answer (read **before** the refetch, so nothing that changes during it is skipped; the first app sync uses the same: `since=0` → `full`, refetch, store).
+- **Playlists:** `GET /api/playlists` sends `ETag` (over the whole page: ids, order, names, versions, …) and `GET /api/playlists/{id}` and `GET /api/me/likes` send `ETag: "p<version>"`, all with `Cache-Control: no-cache, private`; send the stored tag in `If-None-Match` and get `304` (empty body) when nothing changed. A `304` on `GET /api/playlists/{id}` costs the server one row read. Compare each listed playlist's `version` with the stored one and fetch only those that differ (with `If-None-Match` anyway); a playlist missing from the list was deleted.
+- **On PostgreSQL** (not SQLite) a change committed in the same milliseconds as a sync can be missed by that sync (it shows up when that entry changes again, or on a refetch); an occasional full refetch (e.g. weekly, or on a pull-to-refresh) covers it.
+
+Example: refreshing after the app was offline.
+
+```
+GET https://tunes.example/api/me                      → {..., "libraryVersion": 48211}
+(stored: 48170, so the library changed)
+GET https://tunes.example/api/library/changes?since=48170
+Authorization: Bearer <token>
+```
+→
+```json
+{"libraryVersion": 48211, "full": false,
+ "upserted": [{"item": {"id": "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", "kind": "audio", "title": "Song",
+               "artist": "Artist", "durationMs": 215000, "source": "upload", "status": "ready",
+               "presentAsAudio": false, "mediaType": "audio", "mediaVersion": 3},
+               "addedAt": 1795300000000, "via": "upload"}],
+ "removed": ["0193a0ff-1111-7222-8333-444455556666"]}
+```
+(no `nextCursor`: last page; store 48211.) Then the playlists:
+
+```
+GET https://tunes.example/api/playlists
+If-None-Match: "l3f9c2e1d0a7b6c5d4e3f2a1b0c9d8e7f"    → 200 (something changed) with the new ETag
+GET https://tunes.example/api/playlists/0193b000-aaaa-7bbb-8ccc-dddddddddddd
+If-None-Match: "p48190"                               → 200 with ETag "p48205" (it changed)
+GET https://tunes.example/api/playlists/0193b000-eeee-7fff-8000-111111111111
+If-None-Match: "p47002"                               → 304
+```
 
 ### Signed media URLs
 
