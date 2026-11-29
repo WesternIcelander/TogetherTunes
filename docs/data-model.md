@@ -239,8 +239,12 @@ room_autoplay_selections(                   -- autoplay from playlists (rooms.md
 play_history(id PK, user_id FK ON DELETE CASCADE, item_id FK ON DELETE CASCADE,  -- 0029
       room_id NULL FK rooms ON DELETE SET NULL,  -- NULL with room_name NULL: played alone
       room_name NULL,                       -- the room's name then (kept once it is deleted)
-      played_at)                            -- GET /api/me/history; index (user_id, played_at);
+      played_at,                            -- GET /api/me/history; index (user_id, played_at);
                                             -- trimmed after rooms.requestHistoryDays
+      source NULL,                          -- 0048: 'offline' | 'app' for plays an app reported
+                                            -- (POST /api/me/plays); NULL: the server's own row
+      client_id NULL)                       -- 0048: the app's play id; UNIQUE (user_id, client_id);
+                                            -- reported rows kept >= 90 days for idempotency
 
 room_members(room_id FK, user_id FK, role TEXT,   -- 'owner' | 'moderator' | 'member' ('banned' moved to room_bans, 0032)
       joined_at, PRIMARY KEY(room_id, user_id))

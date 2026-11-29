@@ -32,7 +32,7 @@ The M3 browser tests showed that WebKit (Safari, and every browser on iOS) is th
   - **Signing out deletes** that account's downloaded media.
 - **Alone mode is local to each device** (Siggi, 2026-11-29): the app never uses the user's server-side alone room or play session (`/api/me/play-session*`) for its own state. The current song, queue, history, autoplay (run in the app by the server's autoplay rules) and the playlists picked for autoplay live on the device; media streams or plays from local copies; plays are reported to the server (`POST /api/me/plays`, `source: "app"` online, `"offline"` offline) for history and play counts.
 - **Rooms in the app** use only the room socket: `join {room, mode, windowId?}` and `leave` (or closing the socket). That never touches the play session, so the user's web tabs and other devices stay where they are (alone or in another room); permissions, bans and presence don't depend on the play session. Fork/restore on leaving is the app's own business. While the app's socket is in a room in `listen` or `remote` mode, the **server records the user's plays there** (`play_history`), so the app must not report those again. **Sound:** a `join` with a `windowId` makes the app one of the person's windows for "one window with sound per person" (`sound`, `sound.claim`, `sound.released`): claiming the sound in the app then silences the user's web windows and vice versa; without a `windowId` the app takes no part and web windows aren't affected. While the app plays alone locally it has no socket, so the web doesn't know about it.
-- **Server work this needs** (shapes from the `TTApp` session; Siggi wants them built ahead of the app's offline milestone): incremental library/playlist sync (**built 2026-11-29**, see [Offline sync](#offline-sync)), and **reporting plays made offline** later with the time they happened (a batched `POST /api/me/plays` taking `playedAt`, so history and play counts stay right; next PLAN.md step).
+- **Server work this needs** (shapes from the `TTApp` session; Siggi wants them built ahead of the app's offline milestone): incremental library/playlist sync (**built 2026-11-29**, see [Offline sync](#offline-sync)), and **reporting plays made offline** with the time they happened (**built 2026-11-29**, see [Offline plays](#offline-plays)).
 
 ### When the app ships
 
@@ -175,6 +175,31 @@ If-None-Match: "p48190"                               → 200 with ETag "p48205"
 GET https://tunes.example/api/playlists/0193b000-eeee-7fff-8000-111111111111
 If-None-Match: "p47002"                               → 304
 ```
+
+### Offline plays
+
+Built 2026-11-29 (`POST /api/me/plays`, [api.md](api.md)). The app reports the plays it made itself so the user's history (`GET /api/me/history`) and the items' views stay right: `source: "offline"` for plays with no connection (queue them, send when back online), `source: "app"` for plays in the app's local alone mode while online (send each right after the song, or batch them). **Never report plays in rooms**: the server already records them for everyone present.
+
+- Each play has the app's own **UUIDv7 `id`**: the server keeps it per user, so a resend (a timeout, a retry after a crash) is ignored. Keep a queued play until a `200` came back for its batch; drop it then, accepted or ignored.
+- `playedAt` (epoch ms, when it started), `playedMs` (how long it played, ≥ 0; recorded but not used for a rule: any play counts, as on the server, where every start is a history row and a view).
+- **Ignored, not errors** (`{accepted, ignored}` counts them): unknown items (deleted since), `playedAt` more than 5 min in the future or older than 90 days, an id already reported. So a `200` always clears the queue.
+- `400 invalid_plays` rejects the whole batch (malformed: an `id` that isn't a UUIDv7, a non-integer time, negative `playedMs`, a `source` other than `offline`/`app`); fix or drop the offending play. Unknown fields inside a play are ignored. At most **500 plays** per request (`413 too_many_plays`): send a bigger queue in several batches.
+- Accepted plays show in the history at their `playedAt`, in time order with the rest, with their `source` (the server's own rows say `room` or `alone`), and count as views of the item (`last_viewed_at` only moves forward; this is what the auto-delete timers of movies and shows read). They don't feed the server alone room's recently-played weighting (it counts songs started in that room, and the app's alone mode is local anyway).
+
+Example: back online with two queued plays.
+
+```
+POST https://tunes.example/api/me/plays
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{"plays": [
+  {"id": "0193c000-1111-7222-8333-444455556666", "itemId": "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+   "playedAt": 1795300000000, "playedMs": 215000, "source": "offline"},
+  {"id": "0193c000-1111-7222-8333-444455556667", "itemId": "0193a0ff-1111-7222-8333-444455556666",
+   "playedAt": 1795300215000, "playedMs": 41000, "source": "offline"}]}
+```
+→ `200 {"accepted": 1, "ignored": 1}` (the second item was deleted meanwhile). Sending the same batch again → `{"accepted": 0, "ignored": 2}`.
 
 ### Signed media URLs
 

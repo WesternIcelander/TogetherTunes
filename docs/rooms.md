@@ -53,7 +53,7 @@ Where the user is lives in `alone_sessions` ([data-model.md](data-model.md#rooms
 - The alone room's `state` carries `awayInRoomId` (the room the user is in while the alone state is saved), and every join or leave sends a full `state` there, so every device hears about it.
 - Copying (fork, the create-room move) leaves out items that can't play any more (failed, purged, gone); a current item that isn't ready goes to the front of the queue instead and the next ready one starts. The copy starts at the source's position without counting as a new play.
 
-**Play history** (`play_history`, `GET /api/me/history`): a row whenever an entry starts playing (advance and `previous`): in an alone room for its user (no room), in any other room for every user present then (a socket in listen or requests-only mode), with the room and its name (kept once the room is deleted). Trimmed after `rooms.requestHistoryDays` like the room history.
+**Play history** (`play_history`, `GET /api/me/history`): a row whenever an entry starts playing (advance and `previous`): in an alone room for its user (no room), in any other room for every user present then (a socket in listen or requests-only mode), with the room and its name (kept once the room is deleted). Trimmed after `rooms.requestHistoryDays` like the room history. Apps also report plays they made themselves (`POST /api/me/plays`, [apps.md](apps.md#offline-plays)), listed at their time with `source` `offline` or `app`; those don't feed the alone room's recently-played curve, which counts songs started in the room, not time (an offline play has no place in that count without rewriting the room's history).
 
 ## Autoplay
 
