@@ -16,7 +16,7 @@ The M3 browser tests showed that WebKit (Safari, and every browser on iOS) is th
 
 ### Sketch
 
-- **Shared UI, native playback.** The screens are the bulk of the work and the same on both platforms, so share them (Kotlin Multiplatform with Compose Multiplatform is the suggested fit, being close to the server's Java; Flutter is the alternative). Playback is a small native module per platform behind one interface: "play this item at this media position at this server time", plus the same clock sync and sync rules as the web client.
+- **Shared logic, native UI** (decided by Siggi with the `TTApp` session, 2026-11-28): one Kotlin Multiplatform module shared by every app (API client, WebSocket/room client, clock sync and sync rules, offline storage, view models); the UI is native per platform so each app looks at home there: **iOS/iPadOS and macOS** SwiftUI + AVPlayer, **Android** Jetpack Compose (Material 3) + Media3/ExoPlayer, **Windows/Linux** Compose Multiplatform Desktop + libmpv. No Chromium, Electron or web views anywhere. Playback is a small native module per platform behind one interface: "play this item at this media position at this server time", plus the same clock sync and sync rules as the web client.
 - **Same API.** The apps use the existing JSON API, the WebSocket protocol and the chunked resumable uploads, authenticated with bearer tokens obtained through the browser login below ([auth.md](auth.md#app-login)).
 - **Offline playlists.** The user marks playlists as available offline; the app downloads their items (by default `audio.m4a` only: small, the same for every item, and what audio-only mode plays; video per playlist as an option) and keeps the playlist in sync. With no connection, it plays from those copies with no server at all.
 - **Rooms from local copies.** In a room, the app needs only the timeline over the WebSocket. If the current (or next) item is stored locally and its file version matches, it plays the local copy in sync instead of streaming it, so joining a room costs almost no data.
@@ -40,3 +40,11 @@ The M3 browser tests showed that WebKit (Safari, and every browser on iOS) is th
 - **Bearer-authenticated WebSockets without `Origin`:** keep accepting an upgrade with no `Origin` header and no cookie, authenticated by the first `{type:"auth"}` message ([auth.md](auth.md)); the Origin check exists to protect cookies, which native apps don't send.
 - **Login for apps:** designed in [auth.md](auth.md#app-login) (2026-11-29): authorization code with PKCE in the system browser, plus a device code fallback.
 - **Item data for local playback:** whatever the web client needs to play a file correctly (e.g. `originalGainDb`, `presentAsAudio`, durations) must stay in the API, so an app can play its own copy the same way.
+
+### Server answers for the apps (2026-11-29)
+
+- **Bearer auth everywhere:** `/media/**` (with Range) and the chunked uploads (`/api/uploads…`) accept `Authorization: Bearer` (`ActorResolver`: a bearer header decides alone, and bearer requests skip the Origin rule). Items have no HLS; only the program output does (`/live/…`, capability URLs, no auth).
+- **Signed media URLs** for players that can't send headers (AVPlayer): planned, see PLAN.md "Signed media URLs".
+- **Sign-out:** `POST /api/auth/logout` with the app's own bearer token revokes that token (`204`).
+- **Token lifetime:** a bearer token expires after **30 days without use** (sliding; each use moves it, written at most once a minute). The token response carries `expires_in` and `/api/server-info` `appLogin.tokenIdleSeconds`, so an offline app can warn before it has to send the user back to `/authorize`.
+- **Guests in the app:** open question for Siggi (joining public rooms as a guest without an account would need a guest token flow without the browser); not in v1 unless Siggi asks.
