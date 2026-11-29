@@ -119,7 +119,32 @@ Built 2026-11-29 ([auth.md](auth.md#app-login), routes in [api.md](api.md#app-lo
 ### Server answers for the apps (2026-11-29)
 
 - **Bearer auth everywhere:** `/media/**` (with Range) and the chunked uploads (`/api/uploads…`) accept `Authorization: Bearer` (`ActorResolver`: a bearer header decides alone, and bearer requests skip the Origin rule). Items have no HLS; only the program output does (`/live/…`, capability URLs, no auth).
-- **Signed media URLs** for players that can't send headers (AVPlayer): planned, see PLAN.md "Signed media URLs".
+- **Signed media URLs** for players that can't send headers (AVPlayer): in (2026-11-29), see [Signed media URLs](#signed-media-urls).
 - **Sign-out:** `POST /api/auth/logout` with the app's own bearer token revokes that token (`204`).
 - **Token lifetime:** a bearer token expires after **30 days without use** (sliding; each use moves it, written at most once a minute). The token response carries `expires_in` and `/api/server-info` `appLogin.tokenIdleSeconds`, so an offline app can warn before it has to send the user back to `/authorize`.
 - **Guests in the app:** open question for Siggi (joining public rooms as a guest without an account would need a guest token flow without the browser); not in v1 unless Siggi asks.
+
+### Signed media URLs
+
+For a player that can't send an `Authorization` header (AVPlayer), the app asks the server for URLs that carry their own short-lived credential ([api.md](api.md), `POST /api/items/{id}/media-urls`):
+
+```
+POST https://tunes.example/api/items/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/media-urls
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{"ttlSeconds": 21600}
+```
+→
+```json
+{"expiresAt": 1795392000000, "mediaVersion": 2,
+ "files": {"audio.m4a": "/media/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/v/2/audio.m4a?sig=AQAAAZ…",
+           "mezz.mp4": "/media/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/v/2/mezz.mp4?sig=AQAAAZ…",
+           "cover.jpg": "/media/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/v/2/cover.jpg?sig=AQAAAZ…"}}
+```
+
+- **Fetch once per item play**, prefix the URLs with the server's base URL and hand them to the player as they are (no headers; Range works as usual). The body is optional (default 6 h, 60 s to 24 h).
+- **Refresh before `expiresAt`** (e.g. when less than 10 minutes are left and the player may still need bytes, or when a play resumes much later): fetch again and swap the URL. A URL also stops working when the app's token is revoked (sign-out) or expires, or the account is disabled or deleted; any refusal is a plain `403`, so on a `403` fetch new URLs once, and if that fails too, treat it like a `401` on the API.
+- The URLs are versioned: a re-encode doesn't change the bytes behind them, and they keep working while that version exists. They name the version current when they were issued (`mediaVersion`).
+- `sig` is a credential: don't log it or put it in crash reports.
+- **Downloads for offline** keep using `Authorization: Bearer` on the plain `/media/…` URLs (URLSession can send headers); signed URLs are for streaming playback only.
