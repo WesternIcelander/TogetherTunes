@@ -63,6 +63,7 @@
                           one overlay re-encode of a music video: gops.h264 + gops.idx + the overlay.png it used,
                           and a `done` marker once finished (its mtime = last use for the LRU cache; see overlay.md)
   tmp/                    in-progress uploads and ingest scratch
+  avatars/<userId>.jpg    users' profile pictures, 256×256 JPEG re-encoded by the server (made on the first one; api.md#profile-pictures)
   fonts/                  downloaded script fonts (<file>.ttf/.otf from the font manifest) + their OFL licence texts; uploads/<id>.ttf|otf (library-and-ingest.md#card-fonts)
 ```
 

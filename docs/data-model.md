@@ -16,7 +16,10 @@
 ### Accounts, roles and auth
 
 ```
-users(id PK, username UNIQUE, display_name, email NULL, created_at, disabled INTEGER)
+users(id PK, username UNIQUE, display_name, email NULL, created_at, disabled INTEGER,
+      avatar_version BIGINT NULL)   -- profile picture (0043): epoch ms of its last change, NULL = none;
+                                    -- the file is <data>/avatars/<id>.jpg (256×256 JPEG made by the server),
+                                    -- served as /avatars/<id>.jpg?v=<avatar_version> (api.md#profile-pictures)
 
 password_credentials(user_id PK FK, hash TEXT, updated_at,             -- Argon2id encoded string
       must_change INTEGER)                                           -- 1: temporary password set by an admin
