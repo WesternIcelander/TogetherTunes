@@ -24,6 +24,7 @@ The M3 browser tests showed that WebKit (Safari, and every browser on iOS) is th
 ### When the app ships
 
 - **Drop the web client's iOS 15 syntax baseline** (Siggi, 2026-11-10): once iOS users have the app, the web UI no longer needs to support iOS 15 Safari. Remove the Safari 15.0 limits from CLAUDE.md (Frontend) and the matching checks in `WebBuildTest`, and raise `web/tsconfig.json`'s target. Remind Siggi of this when the app work starts.
+  - **Except the login flow** (Siggi, 2026-11-29: "iOS 15 support should still be maintained at the very least in the login flow"): the app logs in through the system browser, which on an iOS 15 device is Safari 15, so every page the app login can pass through keeps working on Safari 15.0: `/authorize` (consent), `/link` (device code), the login and register views, the password and setup views if reachable, the OIDC/OAuth return pages and anything they load (the shell, router, frame, styles). When the baseline is dropped, keep those on the Safari 15 target: e.g. compile the modules they import with a separate `tsconfig` at the old target, keep them out of anything newer, and keep `WebBuildTest`'s Safari 15 checks for exactly that set of files (listed in the test, so a new import from them is caught).
 
 ### Open questions
 
