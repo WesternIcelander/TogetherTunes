@@ -220,6 +220,9 @@ class PermissionMatrixTest {
                     "{\"displayName\":\"Renamed\"}"), 200),
             admin("POST /api/admin/users/{id}/password", c -> Call.post("/api/admin/users/" + c.targetUserId()
                     + "/password", "{\"password\":\"temporary-password\"}"), 204),
+            // No PNG: the admin reaches the image check (the same as PUT /api/me/avatar).
+            admin("PUT /api/admin/users/{id}/avatar", c -> Call.put("/api/admin/users/" + c.targetUserId()
+                    + "/avatar", "hello"), 422),
             admin("DELETE /api/admin/users/{id}/avatar", c -> Call.delete("/api/admin/users/" + c.targetUserId()
                     + "/avatar"), 204),
             admin("GET /api/admin/users/{id}/roles", c -> Call.get("/api/admin/users/" + c.targetUserId() + "/roles"), 200),

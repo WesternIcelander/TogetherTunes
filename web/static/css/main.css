@@ -3043,6 +3043,12 @@ img.m-tab-icon {
   flex-wrap: wrap;
 }
 
+/* Admin → Users: each row starts with the user's picture. */
+td.user-avatar {
+  width: 1.75rem;
+  vertical-align: middle;
+}
+
 /* The crop modal: the whole image with a square frame on it (outside dimmed, the circle that will
    show marked), and the circular preview beside it (under it on narrow screens). */
 .modal-box.crop-box {

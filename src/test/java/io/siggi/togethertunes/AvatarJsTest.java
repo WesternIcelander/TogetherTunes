@@ -14,7 +14,8 @@ import org.junit.jupiter.api.Test;
  * {@code src/test/resources/web-tests/avatarcrop.test.mjs} against the compiled
  * {@code web/js/avatarcrop.js} (the crop modal's maths), and checks that every place that drew the
  * person icon now goes through the one helper ({@code avatar.js}), which keeps separate placeholders
- * for users without a picture and for guests.
+ * for users without a picture and for guests; Settings → Account and Admin → Users share the picker and
+ * crop modal ({@code avatarControls}).
  */
 class AvatarJsTest {
     private static String js(String name) throws Exception {
@@ -52,7 +53,8 @@ class AvatarJsTest {
         String account = js("account.js");
         assertTrue(account.contains("setUpAvatarSection("), "Settings → Account");
         String ui = js("avatarui.js");
-        for (String s : List.of("\"PUT\", \"/api/me/avatar\"", "\"DELETE\", \"/api/me/avatar\"", "image/png",
+        assertTrue(ui.contains("path: \"/api/me/avatar\""), "Settings uploads to /api/me/avatar");
+        for (String s : List.of("\"PUT\", target.path", "\"DELETE\", target.path", "image/png",
                 "Change picture…", "Remove picture", "holdModal(", "pointerdown", "setPointerCapture", "keyCrop(",
                 "resizeCorner(", "moveCrop(", "uploadSize(")) {
             assertTrue(ui.contains(s), s);
@@ -62,5 +64,21 @@ class AvatarJsTest {
                 "touch-action: none")) {
             assertTrue(css.contains(s), s);
         }
+    }
+
+    @Test
+    void adminUsersReuseTheControls() throws Exception {
+        String admin = js("admin.js");
+        // the same picker and crop modal (avatarControls), not a copy
+        assertTrue(admin.contains("from \"./avatarui.js\""), "imports avatarui");
+        assertTrue(admin.contains("avatarControls({"), "the shared controls");
+        assertTrue(admin.contains("path: userPath + \"/avatar\""), "the admin route");
+        assertFalse(admin.contains("holdModal("), "no crop modal of its own");
+        assertFalse(admin.contains("toBlob("), "no upload of its own");
+        // each row shows the picture through the one helper
+        assertTrue(admin.contains("avatarElement({ kind: \"user\", id: user.id, avatarUrl: user.avatarUrl }, \"person-icon\")"),
+                "row picture");
+        String html = Files.readString(NodeTests.resource("web/index.html"), StandardCharsets.UTF_8);
+        assertTrue(html.contains("<th><span class=\"visually-hidden\">Picture</span></th><th>Username</th>"), "table head");
     }
 }

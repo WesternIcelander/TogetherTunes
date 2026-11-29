@@ -55,9 +55,11 @@ public final class Users {
      * @param hasPassword        whether the account has a local password
      * @param mustChangePassword whether that password is a temporary one set by an admin
      * @param roles              in {@link Roles#list} order
+     * @param avatarVersion      {@code users.avatar_version}, {@code null} without a profile picture
      */
     public record UserView(String id, String username, String displayName, String email, long createdAt,
-                           boolean disabled, boolean hasPassword, boolean mustChangePassword, List<RoleRef> roles) {
+                           boolean disabled, boolean hasPassword, boolean mustChangePassword, List<RoleRef> roles,
+                           Long avatarVersion) {
         public UserView {
             roles = List.copyOf(roles);
         }
@@ -203,11 +205,13 @@ public final class Users {
     // ------------------------------------------------------------- internals
 
     private static final String SELECT = "SELECT u.id, u.username, u.display_name, u.email, u.created_at, u.disabled,"
-            + " p.user_id, p.must_change FROM users u LEFT JOIN password_credentials p ON p.user_id = u.id";
+            + " p.user_id, p.must_change, u.avatar_version FROM users u LEFT JOIN password_credentials p ON p.user_id = u.id";
 
     private static UserView row(ResultSet rs, List<RoleRef> roles) throws SQLException {
+        long avatar = rs.getLong(9);
+        Long avatarVersion = rs.wasNull() ? null : avatar;
         return new UserView(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5),
-                rs.getInt(6) != 0, rs.getString(7) != null, rs.getInt(8) != 0, roles);
+                rs.getInt(6) != 0, rs.getString(7) != null, rs.getInt(8) != 0, roles, avatarVersion);
     }
 
     private static UserView find(Connection c, String id) throws SQLException {
@@ -262,7 +266,7 @@ public final class Users {
             List<RoleRef> list = new ArrayList<>(byUser.getOrDefault(u.id(), Collections.emptyList()));
             list.sort((a, b) -> Integer.compare(rank.get(a.id()), rank.get(b.id())));
             out.add(new UserView(u.id(), u.username(), u.displayName(), u.email(), u.createdAt(), u.disabled(),
-                    u.hasPassword(), u.mustChangePassword(), list));
+                    u.hasPassword(), u.mustChangePassword(), list, u.avatarVersion()));
         }
         return out;
     }

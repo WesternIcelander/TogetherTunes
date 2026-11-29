@@ -1511,7 +1511,8 @@ class DtoIpLeakTest {
         expect(204, alice, "DELETE", "/api/rooms/" + doomedRoom, null);
 
         // Profile pictures (ffmpeg re-encodes them): the admin sets one and removes it, alice keeps hers
-        // (the sweep loads it), an admin removal where there is none.
+        // (set again by the admin; the sweep loads it and the admin user DTOs carry its avatarUrl), an admin
+        // removal where there is none.
         java.io.ByteArrayOutputStream avatarPng = new java.io.ByteArrayOutputStream();
         javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(48, 48,
                 java.awt.image.BufferedImage.TYPE_INT_ARGB), "png", avatarPng);
@@ -1519,6 +1520,7 @@ class DtoIpLeakTest {
         expect(200, admin, "PUT", "/api/me/avatar", avatarBody, Map.of("Content-Type", "image/png"));
         expect(204, admin, "DELETE", "/api/me/avatar", null);
         expect(200, alice, "PUT", "/api/me/avatar", avatarBody, Map.of("Content-Type", "image/png"));
+        expect(200, admin, "PUT", "/api/admin/users/" + aliceId + "/avatar", avatarBody, Map.of("Content-Type", "image/png"));
         expect(204, admin, "DELETE", "/api/admin/users/" + adminId + "/avatar", null);
         return new Fixture(admin, alice, aliceBearer, help, cookieGuest, adminId, aliceId, roleId, uploadId, itemId,
                 playlistId, roomSlug, cookieGuestId, providerId);

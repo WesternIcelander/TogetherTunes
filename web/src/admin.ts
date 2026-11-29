@@ -10,13 +10,15 @@ import { busy, CJK_VARIANTS, cardFontChoices, cardFontSetting, downloadAllText, 
   type FontsInfo } from "./fonts.js";
 import { serverCardsPath } from "./customcards.js";
 import { mountCustomCards } from "./customcardsui.js";
+import { avatarElement } from "./avatar.js";
+import { avatarControls, ownAvatarChanged } from "./avatarui.js";
 import { mountJobs, type JobsView } from "./jobs.js";
 import { mountLibraryImport } from "./libimportui.js";
 import { confirmModal } from "./modal.js";
 import { viewScope } from "./nav.js";
 import { adjustedNotice, coupledChange } from "./roomsettings.js";
 import { formatGib, parseGib, storageText, type StorageStatus } from "./storage.js";
-import { isAdmin, onReady, renderNav, requireUser } from "./session.js";
+import { isAdmin, onReady, renderNav, requireUser, type MeUser } from "./session.js";
 import { INTRO as SERVICE_INTRO, lastUpdateText, logText, providerText, startedText, statusText as serviceStatusText,
   testText as serviceTestText, updating as serviceUpdating, versionLines, type ConnectionTest, type ServiceStatus,
   type UpdateLog, type UpdateStarted } from "./youtubeservice.js";
@@ -33,6 +35,8 @@ interface User {
   hasPassword: boolean;
   mustChangePassword: boolean;
   roles: RoleRef[];
+  /** The profile picture, when there is one. */
+  avatarUrl?: string;
 }
 
 interface Role {
@@ -193,6 +197,8 @@ async function showTab(): Promise<void> {
 let userQuery = "";
 let userCursor: string | undefined;
 let selectedUserId: string | undefined;
+/** The signed-in admin (their own header follows when they change their own picture here). */
+let signedIn: MeUser | undefined;
 let roleCache: Role[] | undefined;
 
 async function roles(): Promise<Role[]> {
@@ -231,6 +237,7 @@ function userStatus(user: User): string {
 
 function userRow(user: User): HTMLTableRowElement {
   const row = h("tr", { "data-id": user.id },
+    h("td", { class: "user-avatar" }, avatarElement({ kind: "user", id: user.id, avatarUrl: user.avatarUrl }, "person-icon")),
     h("td", { text: user.username }),
     h("td", { text: user.displayName }),
     h("td", { text: user.roles.map((r) => r.name).join(", ") }),
@@ -260,6 +267,21 @@ async function showUser(user: User): Promise<void> {
     updateRow(u);
     await showUser(u);
   };
+
+  // Profile picture: the same picker and crop modal as Settings → Account.
+  const picture = avatarControls({
+    userId: user.id,
+    avatarUrl: user.avatarUrl,
+    path: userPath + "/avatar",
+    removeQuestion: `Remove ${user.username}'s profile picture?`,
+    changed: (url) => {
+      const u: User = { ...user, avatarUrl: url };
+      if (url === undefined) delete u.avatarUrl;
+      updateRow(u);
+      if (signedIn !== undefined && signedIn.id === user.id) ownAvatarChanged(signedIn, url);
+    },
+    signal: VIEW.signal,
+  });
 
   // Display name
   const nameError = h("p", { class: "error", role: "alert" });
@@ -322,6 +344,7 @@ async function showUser(user: User): Promise<void> {
     h("h3", { text: user.username }),
     h("p", { class: "muted", text: `Created ${new Date(user.createdAt).toLocaleString()} · ${userStatus(user)}`
         + (user.email !== undefined ? ` · ${user.email}` : "") }),
+    h("h4", { text: "Profile picture" }), picture,
     nameForm, roleForm, passwordForm,
     h("div", { class: "row" }, disableButton, disableError),
     mountLibraryImport(user.id, VIEW.signal));
@@ -1073,6 +1096,7 @@ async function start(): Promise<void> {
     const me = await requireUser(VIEW);
     if (me === null || VIEW.signal.aborted) return;
     renderNav(me);
+    signedIn = me;
     if (!isAdmin(me)) {
       element("admin-tabs").hidden = true;
       status("You don't have permission for this page.");

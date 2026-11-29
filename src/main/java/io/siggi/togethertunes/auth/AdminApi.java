@@ -51,7 +51,8 @@ import java.util.Set;
  *       {@code PUT} {@code {"roleIds": [...]}} replaces them ({@code 409 last_admin}).</li>
  * </ul>
  * {@code user} is {@code {"id", "username", "displayName", "email"?, "createdAt", "disabled",
- * "hasPassword", "mustChangePassword", "roles": [{"id", "name"}]}}; never an IP address.
+ * "hasPassword", "mustChangePassword", "roles": [{"id", "name"}], "avatarUrl"?}} ({@code avatarUrl}: the
+ * profile picture, when there is one; it is changed through {@link AvatarsApi}); never an IP address.
  *
  * <p><b>Roles</b> ({@code admin.roles}; the list is also readable with {@code admin.users}, for
  * the role picker on the user page):
@@ -827,6 +828,9 @@ public final class AdminApi {
             r.add(role);
         }
         m.put("roles", r);
+        if (u.avatarVersion() != null) {
+            m.put("avatarUrl", Avatars.url(u.id(), u.avatarVersion()));
+        }
         return m;
     }
 

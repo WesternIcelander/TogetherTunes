@@ -22,6 +22,9 @@ import java.util.Objects;
  *       Audited {@value #AUDIT_CHANGED} (no image in it).</li>
  *   <li>{@code DELETE /api/me/avatar} → {@code 204} (audited {@value #AUDIT_CHANGED} with
  *       {@code removed: true} when there was one).</li>
+ *   <li>{@code PUT /api/admin/users/{id}/avatar} ({@code admin.users}): as {@code PUT /api/me/avatar}
+ *       for that user; audited {@value #AUDIT_CHANGED} with the admin as actor and the user as target;
+ *       {@code 404 user_not_found}.</li>
  *   <li>{@code DELETE /api/admin/users/{id}/avatar} ({@code admin.users}) → {@code 204}, audited
  *       {@value #AUDIT_REMOVED} when there was one; {@code 404 user_not_found}.</li>
  *   <li>{@code GET}/{@code HEAD /avatars/{userId}.jpg[?v=<version>]}: the picture, to anyone (it shows
@@ -30,7 +33,7 @@ import java.util.Objects;
  * </ul>
  */
 public final class AvatarsApi {
-    /** {@code audit_log} action of a user changing (or removing) their own picture. */
+    /** {@code audit_log} action of a user changing (or removing) their own picture, or an admin changing someone's. */
     public static final String AUDIT_CHANGED = "user.avatar_changed";
     /** {@code audit_log} action of an admin removing someone's picture. */
     public static final String AUDIT_REMOVED = "user.avatar_removed";
@@ -54,6 +57,7 @@ public final class AvatarsApi {
     public void register(Router router) {
         router.put("/api/me/avatar", this::upload);
         router.delete("/api/me/avatar", this::removeOwn);
+        router.put("/api/admin/users/{id}/avatar", this::uploadAsAdmin, permissions.hook(Permission.ADMIN_USERS));
         router.delete("/api/admin/users/{id}/avatar", this::removeAsAdmin, permissions.hook(Permission.ADMIN_USERS));
         router.get("/avatars/{file}", this::serve);
     }
@@ -67,21 +71,43 @@ public final class AvatarsApi {
 
     private void upload(Request request, Response response) throws Exception {
         Actor.User user = user(request);
+        store(request, response, user.userId(), user.userId());
+    }
+
+    private void uploadAsAdmin(Request request, Response response) throws Exception {
+        Actor.User admin = (Actor.User) ActorResolver.actor(request); // the permission hook let only users through
+        store(request, response, admin.userId(), existingUser(request));
+    }
+
+    /**
+     * The shared upload: the body (the cropped square as PNG) becomes {@code userId}'s picture, audited
+     * {@value #AUDIT_CHANGED} by {@code actorId} (never the image); answers {@code {"avatarUrl"}}.
+     */
+    private void store(Request request, Response response, String actorId, String userId) throws Exception {
         Path upload = avatars.newUploadFile();
         String url;
         try {
             try (OutputStream out = Files.newOutputStream(upload)) {
                 request.copyBody(out, Avatars.MAX_BYTES);
             }
-            url = avatars.store(user.userId(), upload);
+            url = avatars.store(userId, upload);
         } finally {
             Files.deleteIfExists(upload);
         }
-        accounts.audit(user.userId(), request.clientIp(), AUDIT_CHANGED, user.userId(), Map.of());
+        accounts.audit(actorId, request.clientIp(), AUDIT_CHANGED, userId, Map.of());
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("avatarUrl", url);
         response.header("Cache-Control", "no-store");
         response.json(out);
+    }
+
+    /** The {@code {id}} path parameter, when it names a user; {@code 404 user_not_found} otherwise. */
+    private String existingUser(Request request) throws Exception {
+        String id = request.pathParam("id");
+        if (!UuidV7.isValid(id) || !avatars.userExists(id)) {
+            throw new HttpError(404, "user_not_found", "No such user");
+        }
+        return id;
     }
 
     private void removeOwn(Request request, Response response) throws Exception {
@@ -94,10 +120,7 @@ public final class AvatarsApi {
 
     private void removeAsAdmin(Request request, Response response) throws Exception {
         Actor.User admin = (Actor.User) ActorResolver.actor(request); // the permission hook let only users through
-        String id = request.pathParam("id");
-        if (!UuidV7.isValid(id) || !avatars.userExists(id)) {
-            throw new HttpError(404, "user_not_found", "No such user");
-        }
+        String id = existingUser(request);
         if (avatars.remove(id)) {
             accounts.audit(admin.userId(), request.clientIp(), AUDIT_REMOVED, id, Map.of());
         }

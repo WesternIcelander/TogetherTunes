@@ -61,7 +61,8 @@ import org.junit.jupiter.api.io.TempDir;
  * Profile pictures over HTTP ({@link AvatarsApi}, {@link Avatars}; {@code docs/api.md#profile-pictures}):
  * upload (re-encoded by ffmpeg to a 256×256 JPEG, transparency flattened), the checks (not square,
  * not an image, too big, guests and anonymous visitors), removal by the user and by an admin with the
- * audit rows, {@code avatarUrl} in {@code GET /api/me}, and serving (versioned URL, cache headers,
+ * audit rows, an admin changing someone's picture, {@code avatarUrl} in {@code GET /api/me} and the admin
+ * user DTOs, and serving (versioned URL, cache headers,
  * HEAD, bad ids).
  */
 class AvatarsApiTest {
@@ -73,6 +74,7 @@ class AvatarsApiTest {
     private Database database;
     private WebServer server;
     private Path avatarDir;
+    private Avatars avatars;
     private final HttpClient http = HttpClient.newHttpClient();
     private final TestClock clock = new TestClock(1_800_000_000_000L);
     private String admin;
@@ -98,7 +100,7 @@ class AvatarsApiTest {
         Permissions permissions = new Permissions(database, settings);
         Guests guests = new Guests(database, settings, config.secureCookies());
         avatarDir = dir.resolve("data").resolve("avatars");
-        Avatars avatars = new Avatars(database, avatarDir, dir.resolve("data").resolve("tmp"),
+        avatars = new Avatars(database, avatarDir, dir.resolve("data").resolve("tmp"),
                 new Tools(TestUploads.onPath("ffmpeg"), null), clock);
         MeApi me = new MeApi(accounts, users, permissions, guests, settings, new IdentityTickets(clock));
         me.avatars(new AvatarsApi(avatars, accounts, permissions));
@@ -272,6 +274,62 @@ class AvatarsApiTest {
     }
 
     @Test
+    void adminChangesSomeonesPicture() throws Exception {
+        assumeTrue(hasFfmpeg(), "ffmpeg");
+        java.util.List<String> told = new java.util.concurrent.CopyOnWriteArrayList<>();
+        avatars.onChange(told::add);
+        String path = "/api/admin/users/" + bobId + "/avatar";
+        byte[] picture = png(new BufferedImage(40, 40, BufferedImage.TYPE_INT_RGB));
+        // only with admin.users
+        assertEquals(403, send("PUT", path, picture, bob).statusCode());
+        assertEquals(401, send("PUT", path, picture, null).statusCode());
+        assertNull(version(bobId));
+        assertError("user_not_found", body(sendExpect(404, "PUT", "/api/admin/users/" + UuidV7.newId() + "/avatar",
+                picture, admin)));
+        assertError("user_not_found", body(sendExpect(404, "PUT", "/api/admin/users/nope/avatar", picture, admin)));
+        // the same checks as the user's own upload
+        assertError("bad_image", body(sendExpect(422, "PUT", path, "hello".getBytes(StandardCharsets.UTF_8), admin)));
+        assertError("not_square", body(sendExpect(422, "PUT", path,
+                png(new BufferedImage(80, 50, BufferedImage.TYPE_INT_RGB)), admin)));
+        assertEquals(413, send("PUT", path, new byte[(int) Avatars.MAX_BYTES + 1], admin).statusCode());
+        assertEquals(List.of(), audit());
+        assertEquals(List.of(), told);
+
+        // bob's picture, set by the admin: the admin's own stays unset
+        String url = body(sendExpect(200, "PUT", path, picture, admin)).get("avatarUrl").getAsString();
+        assertEquals("/avatars/" + bobId + ".jpg?v=" + clock.millis(), url);
+        BufferedImage stored = ImageIO.read(avatarDir.resolve(bobId + ".jpg").toFile());
+        assertEquals(256, stored.getWidth());
+        assertEquals(url, call(200, "GET", "/api/me", null, bob).get("avatarUrl").getAsString());
+        assertFalse(call(200, "GET", "/api/me", null, admin).has("avatarUrl"));
+        assertFalse(Files.exists(avatarDir.resolve(adminId + ".jpg")));
+        assertEquals(List.of(bobId), told);
+        // audited with the admin as actor and bob as target, no image
+        assertEquals(List.of("user.avatar_changed " + adminId + " " + bobId + " {}"), audit());
+        // the admin's user list and user page carry it
+        assertEquals(url, call(200, "GET", "/api/admin/users/" + bobId, null, admin).get("avatarUrl").getAsString());
+        assertFalse(call(200, "GET", "/api/admin/users/" + adminId, null, admin).has("avatarUrl"));
+        boolean listed = false;
+        for (var u : call(200, "GET", "/api/admin/users", null, admin).getAsJsonArray("items")) {
+            JsonObject o = u.getAsJsonObject();
+            if (o.get("id").getAsString().equals(bobId)) {
+                listed = true;
+                assertEquals(url, o.get("avatarUrl").getAsString());
+            } else {
+                assertFalse(o.has("avatarUrl"));
+            }
+        }
+        assertTrue(listed);
+        try (var s = Files.list(dir.resolve("data").resolve("tmp"))) {
+            assertEquals(0, s.count());
+        }
+        // and removes it again
+        assertEquals(204, send("DELETE", path, null, admin).statusCode());
+        assertFalse(call(200, "GET", "/api/admin/users/" + bobId, null, admin).has("avatarUrl"));
+        assertEquals(List.of(bobId, bobId), told);
+    }
+
+    @Test
     void servingRefusesBadIds() throws Exception {
         assumeTrue(hasFfmpeg(), "ffmpeg");
         putAvatar(200, png(new BufferedImage(40, 40, BufferedImage.TYPE_INT_RGB)), bob);
@@ -321,6 +379,13 @@ class AvatarsApiTest {
         HttpResponse<byte[]> r = send(method, path, jsonBody == null ? null : json(jsonBody), cookie);
         assertEquals(status, r.statusCode(), method + " " + path + ": " + text(r));
         return body(r);
+    }
+
+    private HttpResponse<byte[]> sendExpect(int status, String method, String path, byte[] body, String cookie)
+            throws Exception {
+        HttpResponse<byte[]> r = send(method, path, body, cookie);
+        assertEquals(status, r.statusCode(), method + " " + path + ": " + text(r));
+        return r;
     }
 
     private JsonObject putAvatar(int status, byte[] png, String cookie) throws Exception {

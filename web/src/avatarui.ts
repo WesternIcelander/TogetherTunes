@@ -3,8 +3,9 @@
 // frame) opens the modal: the whole image scaled to fit, a square frame on it (drag inside to move,
 // drag a corner to resize, arrows / Shift+arrows on the focused frame), the outside dimmed, and a live
 // circular preview. Save draws the square into a canvas (the browser has applied any EXIF
-// orientation by then) at up to 512 px and uploads it as PNG (`PUT /api/me/avatar`); the server makes
-// the stored 256×256 JPEG. The maths is in avatarcrop.ts.
+// orientation by then) at up to 512 px and uploads it as PNG (`PUT /api/me/avatar`, or
+// `PUT /api/admin/users/{id}/avatar` from Admin → Users, through the same avatarControls); the server
+// makes the stored 256×256 JPEG. The maths is in avatarcrop.ts.
 import { api } from "./api.js";
 import { avatarChanged, avatarElement } from "./avatar.js";
 import {
@@ -194,12 +195,29 @@ function cropModal(img: HTMLImageElement, save: (c: Crop) => Promise<void>): Pro
   });
 }
 
+/** What {@link avatarControls} changes: whose picture, where it goes, and who is told. */
+export interface AvatarTarget {
+  userId: string;
+  /** The current picture, when there is one. */
+  avatarUrl?: string;
+  /** `PUT` (the cropped square as PNG) and `DELETE` go here: `/api/me/avatar` or the admin route. */
+  path: string;
+  /** The Remove picture confirm's question. */
+  removeQuestion: string;
+  /** After a saved change (the new URL) or a removal (`undefined`). */
+  changed: (avatarUrl: string | undefined) => void;
+  signal: AbortSignal;
+}
+
 /**
- * Fills Settings → Account's "Profile picture" section (`root`): the current picture in a circle,
- * Change picture… and, with a picture, Remove picture. `me` is updated in place, and the header and
- * the rest of the page follow at once.
+ * The profile picture controls, shared by Settings → Account and Admin → Users: the current picture in
+ * a circle, **Change picture…** (the file picker, then the crop modal; Save uploads to `target.path`)
+ * and, with a picture, **Remove picture** (a destructive confirm, then `DELETE target.path`), with their
+ * status and error lines.
  */
-export function setUpAvatarSection(root: HTMLElement, me: MeUser, signal: AbortSignal): void {
+export function avatarControls(target: AvatarTarget): HTMLElement {
+  let avatarUrl = target.avatarUrl;
+  const signal = target.signal;
   const current = h("div", { class: "avatar-current" });
   const input = h("input", { type: "file", accept: "image/*", hidden: true, tabindex: "-1", "aria-hidden": "true" });
   const change = h("button", { type: "button", text: "Change picture…" });
@@ -207,14 +225,12 @@ export function setUpAvatarSection(root: HTMLElement, me: MeUser, signal: AbortS
   const status = h("p", { class: "muted small", role: "status" });
   const error = h("p", { class: "error", role: "alert" });
   const show = (): void => {
-    current.replaceChildren(avatarElement({ kind: "user", id: me.id, avatarUrl: me.avatarUrl }, "avatar-large"));
-    remove.hidden = me.avatarUrl === undefined;
+    current.replaceChildren(avatarElement({ kind: "user", id: target.userId, avatarUrl }, "avatar-large"));
+    remove.hidden = avatarUrl === undefined;
   };
   const changed = (url: string | undefined): void => {
-    if (url === undefined) delete me.avatarUrl;
-    else me.avatarUrl = url;
-    avatarChanged(me.id, url);
-    renderNav(me);
+    avatarUrl = url;
+    target.changed(url);
     show();
   };
   change.addEventListener("click", () => {
@@ -231,7 +247,7 @@ export function setUpAvatarSection(root: HTMLElement, me: MeUser, signal: AbortS
       if (signal.aborted) return;
       const chosen = await cropModal(img, async (c) => {
         const png = await cropToPng(img, c);
-        const r = await api<{ avatarUrl: string }>("PUT", "/api/me/avatar", png);
+        const r = await api<{ avatarUrl: string }>("PUT", target.path, png);
         if (!signal.aborted) changed(r.avatarUrl);
       });
       URL.revokeObjectURL(img.src);
@@ -245,11 +261,11 @@ export function setUpAvatarSection(root: HTMLElement, me: MeUser, signal: AbortS
   remove.addEventListener("click", () => {
     error.textContent = "";
     status.textContent = "";
-    void confirmModal("Remove your profile picture?", { okLabel: "Remove", danger: true, signal }).then(async (yes) => {
+    void confirmModal(target.removeQuestion, { okLabel: "Remove", danger: true, signal }).then(async (yes) => {
       if (!yes) return;
       remove.disabled = true;
       try {
-        await api("DELETE", "/api/me/avatar");
+        await api("DELETE", target.path);
         changed(undefined);
         status.textContent = "Picture removed.";
       } catch (e) {
@@ -260,7 +276,30 @@ export function setUpAvatarSection(root: HTMLElement, me: MeUser, signal: AbortS
     });
   });
   show();
-  root.replaceChildren(h("h3", { text: "Profile picture" }),
+  return h("div", { class: "avatar-controls" },
     h("div", { class: "avatar-row" }, current, h("div", { class: "avatar-actions" }, change, remove, input)),
     status, error);
+}
+
+/**
+ * Fills Settings → Account's "Profile picture" section (`root`) with {@link avatarControls} for the
+ * signed-in user. `me` is updated in place, and the header and the rest of the page follow at once.
+ */
+export function setUpAvatarSection(root: HTMLElement, me: MeUser, signal: AbortSignal): void {
+  root.replaceChildren(h("h3", { text: "Profile picture" }), avatarControls({
+    userId: me.id,
+    avatarUrl: me.avatarUrl,
+    path: "/api/me/avatar",
+    removeQuestion: "Remove your profile picture?",
+    changed: (url) => ownAvatarChanged(me, url),
+    signal,
+  }));
+}
+
+/** The signed-in user's own picture changed in this page (`me` updated, header and page follow). */
+export function ownAvatarChanged(me: MeUser, url: string | undefined): void {
+  if (url === undefined) delete me.avatarUrl;
+  else me.avatarUrl = url;
+  avatarChanged(me.id, url);
+  renderNav(me);
 }
