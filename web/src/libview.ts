@@ -47,6 +47,7 @@ import { findVideo, itemLinks, queueItem } from "./songmenu.js";
 import { pickedText } from "./videosearch.js";
 import { MOBILE_QUERY, Selection, selectedText } from "./mobile.js";
 import { currentRoom, navigate, refreshLibrary, viewScope, type ShellRoom } from "./nav.js";
+import { confirmModal } from "./modal.js";
 import { copyText } from "./outputspanel.js";
 import { formatTotal, songCount, totalDuration } from "./panels.js";
 import type { ItemLink } from "./links.js";
@@ -276,8 +277,9 @@ async function removeRow(key: string, item: ItemSummary, what: "removeFromPlayli
       const holding = await api<{ playlists: { name: string }[] }>("GET",
         "/api/library/" + encodeURIComponent(item.id) + "/playlists");
       const names = holding.playlists.map((p) => p.name);
-      if (!window.confirm("Remove \"" + item.title + "\" from your library?"
-        + (names.length > 0 ? " It is also removed from " + names.join(", ") + "." : ""))) return;
+      if (!(await confirmModal("Remove \"" + item.title + "\" from your library?"
+        + (names.length > 0 ? " It is also removed from " + names.join(", ") + "." : ""),
+        { okLabel: "Remove", danger: true, signal: VIEW.signal }))) return;
       await api("DELETE", "/api/library/" + encodeURIComponent(item.id));
     }
     refreshLibrary();

@@ -34,6 +34,7 @@ import { api, ApiError } from "./api.js";
 import { contentScrollTop, h, scrollContentTo } from "./dom.js";
 import { loadMe, message, type Me } from "./session.js";
 import { Frame } from "./frame.js";
+import { alertModal } from "./modal.js";
 import { recordEvent } from "./diagnostics.js";
 
 interface HistoryState {
@@ -160,7 +161,7 @@ export class Shell {
       } catch (e) {
         // Already alone (left on another device): stopping here is all that is left to do.
         if (!(e instanceof ApiError && e.code === "not_in_room")) {
-          window.alert("Couldn't leave the room: " + message(e));
+          await alertModal("Couldn't leave the room: " + message(e));
           return;
         }
       }

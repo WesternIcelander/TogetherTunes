@@ -4,6 +4,7 @@
 import { CLASSIFY_TYPES, classifyBody, classifyDefaults, needsClassification, type ClassifyBody,
   type ClassifyNeeded, type Suggestion } from "./classify.js";
 import { h } from "./dom.js";
+import { holdModal } from "./modal.js";
 import { mediaTypeLabel, type MediaType } from "./mediatypes.js";
 
 /** The type question's options. */
@@ -53,21 +54,21 @@ export function askType(o: AskTypeOptions): Promise<ClassifyBody | null> {
       error,
       h("div", { class: "row" }, h("button", { type: "submit", text: o.submitText ?? "Add to library" }), leave, cancel));
     const overlay = h("div", { class: "classify-prompt" }, form);
+    let release = (): void => undefined;
     const close = (value: ClassifyBody | null): void => {
-      overlay.remove();
+      release();
       resolve(value);
     };
     cancel.addEventListener("click", () => close(null));
     leave?.addEventListener("click", () => close({ mediaType: "uncategorized" }));
-    overlay.addEventListener("keydown", (ev) => { if (ev.key === "Escape") close(null); });
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
       const r = classifyBody(type.value, showName.value, season.value, episode.value);
       if ("error" in r) error.textContent = r.error;
       else close(r.body);
     });
-    document.body.append(overlay);
-    type.focus();
+    // The shared modal handling (modal.ts): focus kept inside, page aria-hidden and not scrolling, Escape cancels.
+    release = holdModal(overlay, form, { onCancel: () => close(null), focus: type });
   });
 }
 

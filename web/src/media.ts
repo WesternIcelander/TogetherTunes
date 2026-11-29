@@ -5,6 +5,7 @@ import { api } from "./api.js";
 import { withClassification } from "./classifyprompt.js";
 import { h } from "./dom.js";
 import { ingestText, jobIngestStatus, type IngestStep } from "./jobtext.js";
+import { confirmModal } from "./modal.js";
 import { mediaTypeLabel, type MediaType, type ShowInfo } from "./mediatypes.js";
 import type { ItemLink } from "./links.js";
 import type { SongDetails } from "./songdetails.js";
@@ -274,11 +275,11 @@ export function playlistPicker(itemId: string, onDone: (message: string, error?:
  * Removes an item from the caller's library after asking, when it is in any of their playlists
  * (removing it from the library removes it from those too). Resolves with whether it was removed.
  */
-export async function removeFromLibrary(itemId: string): Promise<boolean> {
+export async function removeFromLibrary(itemId: string, signal?: AbortSignal): Promise<boolean> {
   const path = "/api/library/" + encodeURIComponent(itemId);
   const { playlists } = await api<{ playlists: Playlist[] }>("GET", path + "/playlists");
-  if (playlists.length > 0 && !confirm("This also removes it from " + playlists.map((p) => "\"" + p.name + "\"")
-    .join(", ") + ". Remove it from your library?")) return false;
+  if (playlists.length > 0 && !(await confirmModal("This also removes it from " + playlists.map((p) => "\"" + p.name + "\"")
+    .join(", ") + ". Remove it from your library?", { okLabel: "Remove", danger: true, signal }))) return false;
   await api("DELETE", path);
   return true;
 }

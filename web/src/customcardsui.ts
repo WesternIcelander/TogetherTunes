@@ -3,6 +3,7 @@
 // view (the room's own). Rules and texts live in customcards.ts.
 import { api } from "./api.js";
 import { button, h } from "./dom.js";
+import { confirmModal } from "./modal.js";
 import {
   CARD_ACCEPT, checkFile, roomNote, screenPath, screenStatus, specText, type CardScreen, type CardsInfo,
 } from "./customcards.js";
@@ -63,7 +64,8 @@ function row(s: CardScreen, base: string, room: boolean, editable: boolean, relo
   li.append(h("div", { class: "row" }, file, upload));
   if (s.image !== undefined) {
     li.append(button("Delete", async () => {
-      if (!confirm(`Delete the ${s.label.toLowerCase()} image? The ${room ? "server's image or the " : ""}built-in card is shown again.`)) return;
+      if (!(await confirmModal(`Delete the ${s.label.toLowerCase()} image? The ${room ? "server's image or the " : ""}built-in card is shown again.`,
+        { okLabel: "Delete", danger: true }))) return;
       await api("DELETE", screenPath(base, s.screen));
       await reload();
     }, onError, "danger"));

@@ -7,6 +7,7 @@
 import { api } from "./api.js";
 import { withClassification } from "./classifyprompt.js";
 import { h } from "./dom.js";
+import { holdModal } from "./modal.js";
 import { libraryLinkPreset, libraryTargetName, type LibraryTarget } from "./dragdrop.js";
 import { mediaTypeBody, type MediaType } from "./mediatypes.js";
 import { refreshLibrary } from "./nav.js";
@@ -48,9 +49,9 @@ export function openAddLink(o: AddLinkOptions): void {
     h("p", { class: "muted small", text: "A link to a song or video from YouTube or other music services." }),
     showFields, status, error, h("div", { class: "row" }, add, cancel));
   const overlay = h("div", { class: "classify-prompt add-link" }, form);
-  const close = (): void => overlay.remove();
+  let release = (): void => undefined;
+  const close = (): void => release();
   cancel.addEventListener("click", close);
-  overlay.addEventListener("keydown", (ev) => { if (ev.key === "Escape") close(); });
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     const url = input.value.trim();
@@ -87,8 +88,8 @@ export function openAddLink(o: AddLinkOptions): void {
       })
       .finally(() => { add.disabled = false; });
   });
-  document.body.append(overlay);
-  input.focus();
+  // The shared modal handling (modal.ts): focus kept inside, page aria-hidden and not scrolling, Escape cancels.
+  release = holdModal(overlay, form, { onCancel: close, focus: input });
   if (o.url !== undefined) input.select();
 }
 

@@ -14,6 +14,7 @@ import { api, ApiError } from "./api.js";
 import { roomCardsPath } from "./customcards.js";
 import { mountCustomCards } from "./customcardsui.js";
 import { actorLabel, type ActorRef } from "./actor.js";
+import { confirmModal, promptModal } from "./modal.js";
 import { currentRoom, navigate, reloadPage, viewScope } from "./nav.js";
 import { OutputsPanel } from "./outputspanel.js";
 import type { RoomState } from "./roomclient.js";
@@ -331,8 +332,9 @@ function setUpSettings(): void {
     }).finally(() => { save.disabled = false; });
   });
   setUpOutputSettings();
-  element("room-delete-button").addEventListener("click", () => {
-    if (!confirm("Delete the room \"" + room.name + "\"? Its queue, members and history are deleted too.")) return;
+  element("room-delete-button").addEventListener("click", async () => {
+    if (!(await confirmModal("Delete the room \"" + room.name + "\"? Its queue, members and history are deleted too.",
+      { okLabel: "Delete", danger: true, signal: VIEW.signal }))) return;
     const b = element<HTMLButtonElement>("room-delete-button");
     b.disabled = true;
     api("DELETE", roomPath()).then(() => { navigate("/"); }).catch((e: unknown) => {
@@ -415,9 +417,10 @@ function memberRow(m: Member): HTMLTableRowElement {
     const select = h("select", { "aria-label": "Role of " + m.user.name });
     for (const r of assignableRoles(room.you.role)) select.append(h("option", { value: r, text: ROLE_TEXT[r] ?? r }));
     select.value = m.role;
-    select.addEventListener("change", () => {
+    select.addEventListener("change", async () => {
       const role = select.value;
-      if (role === "banned" && !confirm("Ban " + m.user.name + " from this room?")) {
+      if (role === "banned" && !(await confirmModal("Ban " + m.user.name + " from this room?",
+        { okLabel: "Ban", danger: true, signal: VIEW.signal }))) {
         select.value = m.role;
         return;
       }
@@ -430,7 +433,8 @@ function memberRow(m: Member): HTMLTableRowElement {
     actions.append(select);
     if (isOwner() && m.role !== "banned") {
       actions.append(button("Make owner", async () => {
-        if (!confirm("Hand this room over to " + m.user.name + "? You become a moderator and can't undo this yourself.")) {
+        if (!(await confirmModal("Hand this room over to " + m.user.name + "? You become a moderator and can't undo this yourself.",
+          { okLabel: "Hand over", danger: true, signal: VIEW.signal }))) {
           return;
         }
         await api("PUT", roomPath() + "/members/" + encodeURIComponent(m.user.id), { role: "owner" });
@@ -439,8 +443,12 @@ function memberRow(m: Member): HTMLTableRowElement {
     }
     if (m.role === "member") {
       actions.append(button("Time out", async () => {
-        const minutes = Number(prompt("Time out " + m.user.name + " for how many minutes? They can listen, nothing else.", "10"));
-        if (!(minutes > 0)) return;
+        const text = await promptModal("Time out " + m.user.name + " for how many minutes? They can listen, nothing else.", {
+          value: "10", okLabel: "Time out", signal: VIEW.signal,
+          validate: (t) => Number(t) > 0 ? null : "Enter a number of minutes greater than 0.",
+        });
+        const minutes = Number(text);
+        if (text === null || !(minutes > 0)) return;
         await api("PUT", roomPath() + "/bans/users/" + encodeURIComponent(m.user.id),
           { durationMs: Math.round(minutes * 60000) });
       }, memberError, "small"));
@@ -451,7 +459,8 @@ function memberRow(m: Member): HTMLTableRowElement {
     }, memberError, "small"));
   } else if (m.user.id === myId && m.role !== "owner") {
     actions.append(button("Leave", async () => {
-      if (!confirm("Leave this room? You lose your role in it.")) return;
+      if (!(await confirmModal("Leave this room? You lose your role in it.",
+        { okLabel: "Leave", danger: true, signal: VIEW.signal }))) return;
       await api("DELETE", roomPath() + "/members/" + encodeURIComponent(m.user.id));
       navigate("/rooms/" + encodeURIComponent(room.slug));
     }, memberError, "small"));
@@ -602,8 +611,10 @@ function showMembership(): void {
   const error = h("p", { class: "error", role: "alert" });
   const myId = me.kind === "user" ? me.id : "";
   const leave = button("Leave the room", async () => {
-    if (!confirm("Leave " + room.name + "? You lose your membership" + (room.visibility === "private"
-      ? " and can't open it again unless you are invited back." : "."))) return;
+    if (!(await confirmModal("Leave " + room.name + "? You lose your membership" + (room.visibility === "private"
+      ? " and can't open it again unless you are invited back." : "."), { okLabel: "Leave", danger: true, signal: VIEW.signal }))) {
+      return;
+    }
     await api("DELETE", roomPath() + "/members/" + encodeURIComponent(myId));
     navigate(room.visibility === "private" ? "/rooms/" : "/rooms/" + encodeURIComponent(room.slug));
   }, (e) => { error.textContent = message(e); }, "danger");

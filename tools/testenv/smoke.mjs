@@ -13,9 +13,11 @@
 //     const report = await env.stop();   // {pageErrors, consoleErrors, dialogs}
 //   }
 //
-// Every action has a timeout (default 10 s) and fails with an error naming the action. Every
-// JavaScript dialog is answered at once (alert: OK; confirm: OK unless `confirm: false`; prompt:
-// the answer given with `page.answerPrompt(text)`, else cancelled), so a dialog never hangs Chrome.
+// Every action has a timeout (default 10 s) and fails with an error naming the action. The web UI's
+// dialogs are in-page modals (web/src/modal.ts): `page.modal()`, `page.answerModal(textOrTrue)` and
+// `page.cancelModal()`. A native JavaScript dialog (there should be none left) is still answered at
+// once (alert: OK; confirm: OK unless `confirm: false`; prompt: the answer given with
+// `page.answerPrompt(text)`, else cancelled) and listed in `dialogs`, so it never hangs Chrome.
 // stop() always kills Chrome and the server and removes the copy, also after a failure, and both
 // are killed on SIGINT/SIGTERM or when Node exits.
 import { spawn } from 'node:child_process';
@@ -292,14 +294,77 @@ class Page {
     });
   }
 
-  /** Presses one key, e.g. 'Enter', 'Escape', 'ArrowDown'. */
-  async press(key) {
+  /** Presses one key, e.g. 'Enter', 'Escape', 'ArrowDown'; `{shift: true}` holds Shift (Shift+Tab). */
+  async press(key, { shift = false } = {}) {
     const codes = { Enter: 13, Escape: 27, Tab: 9, Backspace: 8, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, ' ': 32 };
-    await this.act(`press ${key}`, async () => {
-      const k = { key, code: key === ' ' ? 'Space' : key, windowsVirtualKeyCode: codes[key] ?? 0 };
+    await this.act(`press ${shift ? 'Shift+' : ''}${key}`, async () => {
+      const k = { key, code: key === ' ' ? 'Space' : key, windowsVirtualKeyCode: codes[key] ?? 0, modifiers: shift ? 8 : 0 };
       await this.send('Input.dispatchKeyEvent', { type: 'keyDown', ...k, text: key === 'Enter' ? '\r' : key.length === 1 ? key : undefined });
       await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...k });
     });
+  }
+
+  /**
+   * The in-page modal dialog (web/src/modal.ts) on top, or null: `{kind: 'confirm' | 'prompt' |
+   * 'alert', role, title, message, buttons: [labels], value (the field's text), error, focused
+   * (the focused element's label or tag, '(outside)' when the focus isn't in the box)}`.
+   */
+  async modal() {
+    return this.eval(() => {
+      const all = document.querySelectorAll('.modal-backdrop .modal-box');
+      const box = all[all.length - 1];
+      if (!box) return null;
+      const input = box.querySelector('input');
+      const a = document.activeElement;
+      return {
+        kind: box.getAttribute('data-modal'),
+        role: box.getAttribute('role'),
+        title: box.querySelector('.modal-title')?.textContent ?? null,
+        message: box.querySelector('.modal-message')?.textContent ?? '',
+        buttons: Array.from(box.querySelectorAll('.modal-buttons button')).map((b) => b.textContent),
+        value: input ? input.value : null,
+        error: box.querySelector('.modal-error')?.textContent ?? '',
+        focused: a && box.contains(a) ? (a.tagName === 'BUTTON' ? a.textContent : a.tagName.toLowerCase()) : '(outside)',
+      };
+    });
+  }
+
+  /** Waits until an in-page modal is open and returns `modal()`. */
+  async waitModal({ timeoutMs = this.timeoutMs } = {}) {
+    await this.waitFor('.modal-backdrop .modal-box', { timeoutMs });
+    return this.modal();
+  }
+
+  /**
+   * Answers the in-page modal (waiting for it): a string is typed into the prompt's field (replacing
+   * its text), then OK is clicked; `true` (or nothing) clicks OK. Returns `modal()` afterwards: null
+   * once it closed, else the modal still open (e.g. with the prompt's `error`).
+   */
+  async answerModal(answer = true) {
+    await this.waitModal();
+    if (typeof answer === 'string') {
+      await this.eval(() => {
+        const all = document.querySelectorAll('.modal-backdrop .modal-box input');
+        const input = all[all.length - 1];
+        if (!input) throw new Error('the modal has no field');
+        input.focus();
+        input.select();
+      });
+      await this.send('Input.insertText', { text: answer });
+    }
+    await this.click('.modal-backdrop .modal-box .modal-buttons button[type=submit]');
+    await sleep(50);
+    return this.modal();
+  }
+
+  /** Clicks the in-page modal's Cancel (Close for an alert), waiting for it; returns `modal()` afterwards. */
+  async cancelModal() {
+    const m = await this.waitModal();
+    await this.click(m.buttons.length > 1 && m.kind !== 'alert'
+      ? '.modal-backdrop .modal-box .modal-buttons button[type=button]'
+      : '.modal-backdrop .modal-box .modal-buttons button[type=submit]');
+    await sleep(50);
+    return this.modal();
   }
 
   /** Saves a PNG of the viewport (or `fullPage`) and returns its path. */

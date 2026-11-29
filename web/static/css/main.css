@@ -1538,6 +1538,114 @@ table.rooms td {
   background: #222;
 }
 
+/*
+ * The in-page modal dialogs (modal.ts, docs/ui.md#modal-dialogs) in place of alert(), confirm() and
+ * prompt(): the classify prompt's backdrop and box, above everything else (header, sidebars, player
+ * bar, mobile tabs, the Now Playing View). The box scrolls inside itself when the window is short
+ * (an on-screen keyboard); the buttons sit on one row at the right, stacked on very narrow windows.
+ */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  box-sizing: border-box;
+  z-index: var(--z-dialog);
+}
+
+.modal-box {
+  box-sizing: border-box;
+  background: #fff;
+  color: #1f1f1f;
+  border-radius: 0.5rem;
+  padding: 1rem;
+  max-width: 28rem;
+  width: 100%;
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 0.5rem 2rem rgba(0, 0, 0, 0.35);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .modal-box {
+    background: #222;
+    color: #e8e8e8;
+  }
+}
+
+:root[data-theme="dark"] .modal-box {
+  background: #222;
+  color: #e8e8e8;
+}
+
+/* The red of a destructive button, light enough to read on the dark box. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .modal-box button.danger {
+    color: #ff8a80;
+  }
+}
+
+:root[data-theme="dark"] .modal-box button.danger {
+  color: #ff8a80;
+}
+
+.modal-box .modal-title {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.modal-box .modal-message {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.modal-box .modal-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  font-size: 1rem;
+}
+
+.modal-box .modal-error,
+.modal-box .modal-status {
+  margin: 0;
+}
+
+.modal-box .modal-error:empty,
+.modal-box .modal-status:empty {
+  display: none;
+}
+
+.modal-box .modal-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.modal-box .modal-buttons button {
+  margin-top: 0;
+  align-self: auto;
+}
+
+@media (max-width: 22rem) {
+  .modal-box .modal-buttons {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+}
+
 /* ------------------------------------------------------------------ room view (docs/ui.md#room-view-desktop) */
 
 /* The left sidebar stays (signed-in users); no right panel. */

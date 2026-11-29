@@ -56,15 +56,22 @@ try {
   `headless: false`, `keep` (keep the temp dir with `server.log` and `chrome.log`), `timeoutMs`,
   `rebuild`, `chromeArgs`.
 - Page actions: `goto`, `reload`, `click(selector | [x, y], {button, clickCount})`,
-  `tap(selector | [x, y], {holdMs})`, `type(selector, text)`, `press(key)`, `eval(fn, ...args)`,
+  `tap(selector | [x, y], {holdMs})`, `type(selector, text)`, `press(key, {shift})`, `eval(fn, ...args)`,
   `waitFor(selector | fn, {timeoutMs, args})`, `screenshot(file)`, `rects(selectors)`,
   `setViewport({width, height, touch})`, `close()`. Each has a timeout (10 s by default) and fails
   with an error naming the action.
 - `env.api('A' | 'B')` is a signed-in API client (`call(method, path, body)`), `env.api()` an
   anonymous one.
-- **Dialogs** are answered at once: alerts OK, confirms OK (`newPage({confirm: false})` cancels
-  them), prompts with the text from `page.answerPrompt(text)` given before the click, else
-  cancelled and reported as a page error. Never trigger a `prompt()` without an answer.
+- **Modal dialogs**: the web UI asks and tells through in-page modals (`web/src/modal.ts`, no
+  native `alert()` / `confirm()` / `prompt()`), driven with `page.modal()` (the open one: `{kind,
+  role, title, message, buttons, value, error, focused}`, or null), `page.waitModal()`,
+  `page.answerModal(text)` (types into the prompt's field, then OK) or `page.answerModal()` (OK),
+  and `page.cancelModal()` (Cancel; Close for an alert). Both return `modal()` afterwards: null once
+  it closed, else the modal still open (a prompt's `error`). Escape (`page.press('Escape')`) cancels too.
+- **Native dialogs** (there should be none left; a smoke expects `dialogs` to stay empty) are still
+  answered at once so they never hang Chrome: alerts OK, confirms OK (`newPage({confirm: false})`
+  cancels them), prompts with the text from `page.answerPrompt(text)` given before the click, else
+  cancelled and reported as a page error.
 - `stop()` kills Chrome and the server and removes the copy; it also happens on SIGINT/SIGTERM and
   when Node exits. It returns the page errors, console errors and dialogs of every page. Missing
   cover art shows up as 404 console errors (the UI shows placeholders).

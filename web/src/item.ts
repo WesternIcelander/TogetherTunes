@@ -13,6 +13,7 @@ import {
   ingestBadge, itemPath, jobSummary, kindLabel, mediaPath, playlistPicker, removeFromLibrary, watchItem, type ItemPage,
   type JobView, type LibraryEntry, type Page,
 } from "./media.js";
+import { confirmModal } from "./modal.js";
 import { currentRoom, viewScope } from "./nav.js";
 import { doubleClickAction, songMenuEntries, type SongMenuEntry } from "./interactions.js";
 import { prefs } from "./prefsclient.js";
@@ -961,7 +962,7 @@ function render(item: ItemPage, job: JobView | undefined): void {
   if (me.kind === "user") {
     if (item.you.inLibrary) {
       actions.append(button("Remove from my library", async () => {
-        if (!await removeFromLibrary(item.id)) return;
+        if (!await removeFromLibrary(item.id, VIEW.signal)) return;
         showNotice("Removed from your library.");
         await refresh();
       }, showError));
@@ -1019,7 +1020,8 @@ function render(item: ItemPage, job: JobView | undefined): void {
   }
   if (item.you.canPurge && item.status !== "purged") {
     actions.append(button("Purge media", async () => {
-      if (!confirm("Delete this item's media files from the server now? Its entry stays, as \"media expired\".")) return;
+      if (!(await confirmModal("Delete this item's media files from the server now? Its entry stays, as \"media expired\".",
+        { okLabel: "Delete", danger: true, signal: VIEW.signal }))) return;
       await api("DELETE", "/api/items/" + encodeURIComponent(item.id));
       showNotice("Purged.");
       await refresh();
@@ -1027,8 +1029,9 @@ function render(item: ItemPage, job: JobView | undefined): void {
   }
   if (item.you.canDeleteRecord === true) {
     actions.append(button("Delete record", async () => {
-      if (!confirm("Delete this item entirely, as if it had never existed? Its media, its entries in every library,"
-        + " playlist and room history, and its jobs go. This can't be undone.")) return;
+      if (!(await confirmModal("Delete this item entirely, as if it had never existed? Its media, its entries in every library,"
+        + " playlist and room history, and its jobs go. This can't be undone.",
+        { okLabel: "Delete", danger: true, signal: VIEW.signal }))) return;
       await api("DELETE", "/api/admin/items/" + encodeURIComponent(item.id));
       player?.pause();
       body.replaceChildren(h("p", { text: "The item's record was deleted." }));

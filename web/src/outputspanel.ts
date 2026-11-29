@@ -9,6 +9,7 @@
 // the RTMP target and key, and removes outputs. The decisions are in outputs.ts.
 import { api } from "./api.js";
 import { button, h } from "./dom.js";
+import { confirmModal, copyModal } from "./modal.js";
 import {
   activeKey, autoOffLine, canCreate, canRotate, cleartextWarning, urlKey, OUTPUT_DESCRIPTIONS, OUTPUT_KINDS, OUTPUT_LABELS, outputNotes, pushDetail, pushLine, quickOutputs, rtmpPlaybackUrl,
   validRtmpUrl, type OutputKind, type OutputRow,
@@ -50,11 +51,11 @@ function copyButton(input: HTMLInputElement, text: string, status: HTMLElement, 
   return copy;
 }
 
-/** Copies `text` (the clipboard API; without it, a prompt with the text selected for copying by hand). */
+/** Copies `text` (the clipboard API; without it, a modal with the text selected for copying by hand). */
 export function copyText(text: string, status: HTMLElement): void {
   const fallback = (): void => {
-    window.prompt("Copy this link:", text);
     status.textContent = "";
+    void copyModal("Copy this link:", text);
   };
   const clip = navigator.clipboard;
   if (clip !== undefined && typeof clip.writeText === "function") {
@@ -288,8 +289,9 @@ export class OutputsPanel {
       out.push(button("Turn on", () => this.#act("PATCH", "/" + encodeURIComponent(row.id), { enabled: true }), fail));
     }
     out.push(button("Remove", async () => {
-      if (!confirm("Remove the " + (OUTPUT_LABELS[row.kind] ?? row.kind) + " output?"
-        + (row.kind === "rtmp" ? " Its target and stream key are deleted." : " Its URL stops working for good."))) return;
+      if (!(await confirmModal("Remove the " + (OUTPUT_LABELS[row.kind] ?? row.kind) + " output?"
+        + (row.kind === "rtmp" ? " Its target and stream key are deleted." : " Its URL stops working for good."),
+        { okLabel: "Remove", danger: true }))) return;
       await this.#act("DELETE", "/" + encodeURIComponent(row.id));
     }, fail, "danger"));
     return out;
@@ -327,8 +329,8 @@ export class OutputsPanel {
     const buttons: Node[] = [];
     if (this.#owner && canRotate(row)) {
       buttons.push(button("Rotate URL", async () => {
-        if (!confirm("Make a new URL? The current one stops working at once (open connections end); "
-          + "viewers and players need the new one.")) return;
+        if (!(await confirmModal("Make a new URL? The current one stops working at once (open connections end); "
+          + "viewers and players need the new one.", { okLabel: "Make new URL", danger: true }))) return;
         await this.#act("POST", "/" + encodeURIComponent(row.id) + "/rotate");
       }, fail));
     }

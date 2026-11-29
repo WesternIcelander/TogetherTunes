@@ -12,6 +12,7 @@ import { serverCardsPath } from "./customcards.js";
 import { mountCustomCards } from "./customcardsui.js";
 import { mountJobs, type JobsView } from "./jobs.js";
 import { mountLibraryImport } from "./libimportui.js";
+import { confirmModal } from "./modal.js";
 import { viewScope } from "./nav.js";
 import { adjustedNotice, coupledChange } from "./roomsettings.js";
 import { formatGib, parseGib, storageText, type StorageStatus } from "./storage.js";
@@ -307,8 +308,9 @@ async function showUser(user: User): Promise<void> {
   // Disable / enable
   const disableError = h("p", { class: "error", role: "alert" });
   const disableButton = h("button", { type: "button", text: user.disabled ? "Enable account" : "Disable account" });
-  disableButton.addEventListener("click", () => {
-    if (!user.disabled && !confirm(`Disable ${user.username}? They are logged out everywhere and can't log in.`)) {
+  disableButton.addEventListener("click", async () => {
+    if (!user.disabled && !(await confirmModal(`Disable ${user.username}? They are logged out everywhere and can't log in.`,
+      { okLabel: "Disable", danger: true, signal: VIEW.signal }))) {
       return;
     }
     void run(disableError, disableButton, async () => {
@@ -395,8 +397,9 @@ function roleCard(role: Role, permissions: PermissionInfo[]): HTMLElement {
     });
   });
   const del = form.querySelector<HTMLButtonElement>("button[data-action=delete]");
-  del?.addEventListener("click", () => {
-    if (!confirm(`Delete the role ${role.name}? Its users lose it.`)) return;
+  del?.addEventListener("click", async () => {
+    if (!(await confirmModal(`Delete the role ${role.name}? Its users lose it.`,
+      { okLabel: "Delete", danger: true, signal: VIEW.signal }))) return;
     void run(error, del, async () => {
       await api("DELETE", rolePath);
       status(`Deleted ${role.name}.`);
@@ -510,8 +513,9 @@ function providerForm(p: Provider | null): HTMLElement {
   });
   const del = form.querySelector<HTMLButtonElement>("button[data-action=delete]");
   if (p !== null && del !== null) {
-    del.addEventListener("click", () => {
-      if (!confirm(`Delete the login provider ${p.displayName}?`)) return;
+    del.addEventListener("click", async () => {
+      if (!(await confirmModal(`Delete the login provider ${p.displayName}?`,
+        { okLabel: "Delete", danger: true, signal: VIEW.signal }))) return;
       void run(error, del, async () => {
         await api("DELETE", "/api/admin/providers/" + encodeURIComponent(p.id));
         status(`Deleted ${p.displayName}.`);
@@ -837,10 +841,10 @@ async function confirmEncodingChange(changes: Record<string, unknown>): Promise<
     "GET", "/api/admin/encoding?" + params.toString());
   if (info.encoding === info.current) return true;
   const items = info.reencodeItems === 1 ? "1 item" : `${info.reencodeItems} items`;
-  return confirm(`Change the output encoding from ${info.current} to ${info.encoding}?\n\n`
+  return confirmModal(`Change the output encoding from ${info.current} to ${info.encoding}?\n\n`
     + `${items} will re-encode (this takes a while and keeps the ingest workers busy). `
     + "Until an item is re-encoded, the program output shows \u201cLoading\u2026\u201d for it; web players are not affected. "
-    + "Running program outputs restart: .ts viewers and RTMP pushes reconnect.");
+    + "Running program outputs restart: .ts viewers and RTMP pushes reconnect.", { okLabel: "Change", signal: VIEW.signal });
 }
 
 function setUpSettings(): void {
@@ -931,8 +935,8 @@ function renderFonts(info: FontsInfo): void {
 
   const all = h("button", { type: "button", text: `Download all (${formatSize(info.missingBytes)})`,
     disabled: info.missingBytes === 0 });
-  all.addEventListener("click", () => {
-    if (!confirm(downloadAllText(info))) return;
+  all.addEventListener("click", async () => {
+    if (!(await confirmModal(downloadAllText(info), { okLabel: "Download", signal: VIEW.signal }))) return;
     void run(error, all, async () => {
       await api("POST", "/api/admin/fonts/download-all");
       await loadFonts();

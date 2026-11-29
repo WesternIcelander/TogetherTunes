@@ -4,6 +4,7 @@
 // /api/admin/library-import/uploads) and polls the import's state while the section is on screen.
 import { api, ApiError } from "./api.js";
 import { h } from "./dom.js";
+import { confirmModal } from "./modal.js";
 import { chunkRange, importView, isZipName, moreProblemsText, nextChunk, problemText, sourceText, uploadKey,
   uploadText, pollDelayMs, type ImportProblem, type ImportStatus, type LibraryImport,
   type UploadPhase } from "./libimport.js";
@@ -334,8 +335,9 @@ export function mountLibraryImport(userId: string, signal: AbortSignal): HTMLEle
         const b = h("button", { type: "button",
           text: a === "import" ? "Import" : a === "cancel" ? "Cancel" : "Cancel import" });
         b.dataset["action"] = a;
-        b.addEventListener("click", () => {
-          if (a === "cancelImport" && !confirm("Cancel the import? What is imported so far stays.")) return;
+        b.addEventListener("click", async () => {
+          if (a === "cancelImport" && !(await confirmModal("Cancel the import? What is imported so far stays.",
+            { okLabel: "Cancel import", cancelLabel: "Keep importing", danger: true, signal }))) return;
           void act(b, async () => {
             await api("POST", base + (a === "import" ? "/start" : "/cancel"));
           });

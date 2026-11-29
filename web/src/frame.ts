@@ -56,6 +56,7 @@ import {
 } from "./panels.js";
 import type { CurrentEntry, HistoryEntry, RoomItem, RoomState, WaitingEntry } from "./roomclient.js";
 import type { RoomListEntry } from "./roomlist.js";
+import { alertModal, confirmModal, promptModal } from "./modal.js";
 import { exitNowPlaying, historyDepth, isNowPlaying, nowPlayingPath, playlistPath, routeOf } from "./router.js";
 import { ACCOUNT_PAGE, ADMIN_PAGE, canInvite, ENCODES_PAGE, INVITES_PAGE, isAdmin, loadMe, logout, message, ROOMS_PAGE,
   type Me } from "./session.js";
@@ -844,7 +845,7 @@ export class Frame {
   }
 
   async #renamePlaylist(p: Playlist): Promise<void> {
-    const name = playlistNameInput(window.prompt("Rename the playlist", p.name), p.name);
+    const name = playlistNameInput(await promptModal("Rename the playlist", { value: p.name, okLabel: "Rename" }), p.name);
     if (name === undefined) return;
     try {
       await api("PATCH", "/api/playlists/" + encodeURIComponent(p.id), { name });
@@ -856,7 +857,8 @@ export class Frame {
   }
 
   async #deletePlaylist(p: Playlist): Promise<void> {
-    if (!window.confirm("Delete the playlist \"" + p.name + "\"? The songs stay in your library.")) return;
+    if (!(await confirmModal("Delete the playlist \"" + p.name + "\"? The songs stay in your library.",
+      { okLabel: "Delete", danger: true }))) return;
     try {
       await api("DELETE", "/api/playlists/" + encodeURIComponent(p.id));
       await this.#loadLibrary();
@@ -884,14 +886,14 @@ export class Frame {
   }
 
   async #newPlaylist(): Promise<void> {
-    const name = playlistNameInput(window.prompt("Name of the new playlist"));
+    const name = playlistNameInput(await promptModal("Name of the new playlist", { okLabel: "Create" }));
     if (name === undefined) return;
     try {
       const p = await api<Playlist>("POST", "/api/playlists", { name });
       await this.#loadLibrary();
       navigate(playlistPath(p.id));
     } catch (e) {
-      window.alert(message(e));
+      await alertModal(message(e));
     }
   }
 
@@ -1529,21 +1531,26 @@ export class Frame {
         await api("PUT", roomPath + "/members/" + encodeURIComponent(p.actor.id), { role: "member" });
         return;
       case "timeout": {
-        const text = window.prompt("Time out " + name + " for how long? For example 10m, 2h, 1d or 1h 30m."
-          + " They can keep listening, nothing else.", "10m");
+        const text = await promptModal("Time out " + name + " for how long? For example 10m, 2h, 1d or 1h 30m."
+          + " They can keep listening, nothing else.", {
+          value: "10m", okLabel: "Time out",
+          validate: (t) => parseDurationInput(t) === undefined
+            ? "\"" + t + "\" isn't a length between 1 second and 10 years (e.g. 10m, 2h, 1d)." : null,
+        });
         if (text === null) return;
         const ms = parseDurationInput(text);
-        if (ms === undefined) throw new Error("\"" + text + "\" isn't a length between 1 second and 10 years (e.g. 10m, 2h, 1d).");
+        if (ms === undefined) return;
         await api("PUT", roomPath + "/bans" + who, { durationMs: ms });
         return;
       }
       case "ban":
-        if (!window.confirm("Ban " + name + " from this room? Their IP address is banned here too. They can keep"
-          + " listening, nothing else, until unbanned (Manage Room).")) return;
+        if (!(await confirmModal("Ban " + name + " from this room? Their IP address is banned here too. They can keep"
+          + " listening, nothing else, until unbanned (Manage Room).", { okLabel: "Ban", danger: true }))) return;
         await api("PUT", roomPath + "/bans" + who);
         return;
       case "banFromServer":
-        if (!window.confirm("Ban " + name + " from the server? This disables their account.")) return;
+        if (!(await confirmModal("Ban " + name + " from the server? This disables their account.",
+          { okLabel: "Ban", danger: true }))) return;
         await api("PATCH", "/api/admin/users/" + encodeURIComponent(p.actor.id), { disabled: true });
         return;
     }

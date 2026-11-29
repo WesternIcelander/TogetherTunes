@@ -6,6 +6,7 @@
 // page is visible and the lists are shown.
 import { api } from "./api.js";
 import { button, formatTime, h } from "./dom.js";
+import { confirmModal } from "./modal.js";
 import {
   elapsedText, emptyText, kindText, PAUSED_TEXT, stateText, tierText, type JobDetail, type JobListState, type JobPage,
   type JobRow,
@@ -111,7 +112,8 @@ export function mountJobs(root: HTMLElement, opts: JobsOptions): JobsView {
         const what = row.kind === "reencode" || row.kind === "quality" || row.kind === "trim"
           ? "Only this job is dropped; the item keeps playing its current files."
           : "The item becomes failed; you can retry it from the Failed list.";
-        if (!confirm(`Cancel the ${kindText(row.kind).toLowerCase()} of "${row.item.title}"? ${what}`)) return;
+        if (!(await confirmModal(`Cancel the ${kindText(row.kind).toLowerCase()} of "${row.item.title}"? ${what}`,
+          { okLabel: "Cancel job", cancelLabel: "Keep it", danger: true, signal: opts.signal }))) return;
         await api<JobRow>("POST", `${opts.base}/${encodeURIComponent(row.id)}/cancel`);
         opts.onDone?.(`Cancelled the job of "${row.item.title}".`);
         await refresh();
