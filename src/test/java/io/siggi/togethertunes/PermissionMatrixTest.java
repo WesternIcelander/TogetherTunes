@@ -392,6 +392,9 @@ class PermissionMatrixTest {
             // A view (playback outside a room): whoever may play the item, as for its media files.
             row("POST /api/items/{id}/view", c -> Call.post("/api/items/" + c.itemId() + "/view", null),
                     403, 403, 204, 204),
+            // Signed media URLs (players without headers): users only, with the media access rule.
+            row("POST /api/items/{id}/media-urls", c -> Call.post("/api/items/" + c.mediaItemId() + "/media-urls",
+                    null), 401, 401, 200, 200),
             // Media files: users always; guests and anonymous only for what a room they are in plays (none here).
             row("GET /media/{id}/{file}", c -> Call.get("/media/" + c.mediaItemId() + "/audio.m4a"), 403, 403, 200, 200),
             row("GET /media/{id}/v/{version}/{file}", c -> Call.get("/media/" + c.mediaItemId() + "/v/0/audio.m4a"),

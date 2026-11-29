@@ -223,6 +223,8 @@ class DtoIpLeakTest {
                     + " server-side only"),
             Map.entry("io.siggi.togethertunes.ingest.MediaVersions$Retired", "an old media version waiting for its"
                     + " clean-up (item id, version, times); never sent"),
+            Map.entry("io.siggi.togethertunes.library.MediaUrlSigner$Signed", "a checked media URL signature's"
+                    + " session id and expiry; never sent"),
             Map.entry("io.siggi.togethertunes.library.MediaApi$Located", "a media file's name and the item's"
                     + " version, to find the file; never sent"),
             Map.entry("io.siggi.togethertunes.DataDir", "server paths"),
@@ -1405,6 +1407,7 @@ class DtoIpLeakTest {
         Files.write(itemDir.resolve("audio.m4a"), new byte[16]);
         expect(200, alice, "GET", "/media/" + itemId + "/audio.m4a", null);
         expect(204, alice, "POST", "/api/items/" + itemId + "/view", null);
+        expect(200, alice, "POST", "/api/items/" + itemId + "/media-urls", null);
         // pinned (the sweeps see the pin on the item page), unpinned and pinned again
         expect(200, admin, "PUT", "/api/items/" + itemId + "/pin", null);
         expect(200, admin, "DELETE", "/api/items/" + itemId + "/pin", null);

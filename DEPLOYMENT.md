@@ -44,7 +44,9 @@ What the proxy must do:
   in on port 80).
 - **Access logs:** a private room's stream URL contains its secret token
   (`/live/<token>.ts`). The server never logs it, but a proxy's access log does. Turn the access
-  log off for `/live/`, or keep those logs private.
+  log off for `/live/`, or keep those logs private. The same goes for signed media URLs that apps
+  use (`/media/…?sig=…`, short-lived): keep access logs private, or log `/media/` without the
+  query string.
 
 **Trusted proxies.** The server takes the client's address from `X-Forwarded-For`, and the scheme
 from `X-Forwarded-Proto`, only when the request comes from an address in **`http.trustedProxies`**

@@ -9,6 +9,7 @@ import java.util.Base64;
 import java.util.Objects;
 import javax.crypto.AEADBadTagException;
 import javax.crypto.Cipher;
+import javax.crypto.Mac;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -118,6 +119,23 @@ public final class SecretCipher {
         aad[0] = VERSION;
         System.arraycopy(ctx, 0, aad, 1, ctx.length);
         return aad;
+    }
+
+    /**
+     * A 32-byte key for another purpose, derived from the server key so the server key itself is
+     * never used outside AES-GCM: {@code HMAC-SHA256(serverKey, "TogetherTunes key derivation\0" + label)}.
+     * Each purpose uses its own {@code label} (e.g. {@code "media-url-signing/v1"}); a different
+     * label gives an unrelated key. The caller owns (and may wipe) the returned array.
+     */
+    public byte[] deriveKey(String label) {
+        Objects.requireNonNull(label, "label");
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(key.getEncoded(), "HmacSHA256"));
+            return mac.doFinal(("TogetherTunes key derivation\0" + label).getBytes(StandardCharsets.UTF_8));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("HMAC-SHA256 is not available", e);
+        }
     }
 
     @Override

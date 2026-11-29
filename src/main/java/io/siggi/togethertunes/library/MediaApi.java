@@ -1,5 +1,7 @@
 package io.siggi.togethertunes.library;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import io.siggi.togethertunes.DataDir;
 import io.siggi.togethertunes.auth.Actor;
 import io.siggi.togethertunes.auth.ActorResolver;
@@ -23,6 +25,8 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -69,6 +73,16 @@ import java.util.regex.Pattern;
  *       {@code private, max-age=31536000, immutable}; the original under a versioned URL is
  *       revalidated like an unversioned one.</li>
  * </ul>
+ *
+ * <p><b>Signed URLs</b> ({@link MediaUrlSigner}, for players that can't send an
+ * {@code Authorization} header): {@code POST /api/items/{id}/media-urls} ({@link #mediaUrls})
+ * hands a user versioned URLs with a {@code sig} parameter. A request with {@code sig} is decided
+ * by it alone (cookies and headers aren't looked at): a valid, unexpired MAC for the path's item
+ * and version, the session it was issued to still live, its user enabled and not deleted, and that
+ * user's access as above. Anything else, and {@code sig} on an unversioned URL, is
+ * {@code 403 forbidden} with the usual message, never why. The request is then served as any
+ * versioned one. {@code sig} is a capability: never log it (the router and the hooks log only
+ * the path, never the query).
  *
  * <p><b>Views</b> ({@code docs/media-types.md#views-auto-delete-and-pins}, {@link Views}): a
  * {@code GET} of a file is never a view. A client that starts playing an item outside a room
@@ -126,12 +140,21 @@ public final class MediaApi {
     private final GuestMediaAccess access;
     private final Clock clock;
     private final RateLimiter views;
+    private final MediaUrlSigner signer;
 
+    /** With a random signing key (signed URLs work only in this process; tests). */
     public MediaApi(Database db, DataDir dataDir, GuestMediaAccess access) {
         this(db, dataDir, access, Clock.systemUTC());
     }
 
+    /** With a random signing key (signed URLs work only in this process; tests). */
     public MediaApi(Database db, DataDir dataDir, GuestMediaAccess access, Clock clock) {
+        this(db, dataDir, access, clock, MediaUrlSigner.random());
+    }
+
+    /** @param signer signs and checks signed media URLs (from the server key in production) */
+    public MediaApi(Database db, DataDir dataDir, GuestMediaAccess access, Clock clock, MediaUrlSigner signer) {
+        this.signer = Objects.requireNonNull(signer);
         this.db = Objects.requireNonNull(db);
         this.mediaDir = dataDir.media().toAbsolutePath().normalize();
         this.access = Objects.requireNonNull(access);
@@ -143,6 +166,128 @@ public final class MediaApi {
         router.get("/media/{id}/{file}", this::handle);
         router.get("/media/{id}/v/{version}/{file}", this::handle);
         router.post("/api/items/{id}/view", this::view);
+        router.post("/api/items/{id}/media-urls", this::mediaUrls);
+    }
+
+    /** Default lifetime of signed media URLs, in seconds (6 h). */
+    public static final int SIGNED_TTL_DEFAULT = 6 * 3600;
+    /** Shortest lifetime of signed media URLs, in seconds. */
+    public static final int SIGNED_TTL_MIN = 60;
+    /** Longest lifetime of signed media URLs, in seconds (24 h). */
+    public static final int SIGNED_TTL_MAX = 24 * 3600;
+
+    /** The files a signed URL set may list, in this order ({@code original} only when it is served). */
+    private static final List<String> SIGNED_FILES = List.of("audio.m4a", AUDIO_ONLY, "mezz.mp4", "cover.jpg");
+
+    /**
+     * {@code POST /api/items/{id}/media-urls} (body {@code {ttlSeconds?}}, optional): signed URLs
+     * for the item's current version, for players that can't send an {@code Authorization} header.
+     * Users only (bearer or cookie session; {@code 401 not_authenticated} otherwise), with the
+     * access rule of the media files ({@code 404 item_not_found} if they may not have it);
+     * {@code 409 item_not_ready} for an item that isn't ready. Answers
+     * {@code {expiresAt, mediaVersion, files: {name: url}}} with the item's existing files.
+     */
+    void mediaUrls(Request request, Response response) throws IOException, SQLException {
+        Actor actor = ActorResolver.actor(request);
+        if (!(actor instanceof Actor.User user)) {
+            throw new HttpError(401, "not_authenticated", "Signed media URLs are for signed-in users");
+        }
+        int ttl = SIGNED_TTL_DEFAULT;
+        boolean hasBody = request.contentLength() > 0 || request.header("Transfer-Encoding") != null;
+        if (hasBody) {
+            JsonObject body = request.readJson(JsonObject.class);
+            for (String key : body.keySet()) {
+                if (!key.equals("ttlSeconds")) {
+                    throw new HttpError(400, "unknown_field", "Unknown field: " + key);
+                }
+            }
+            JsonElement value = body.get("ttlSeconds");
+            if (value != null && !value.isJsonNull()) {
+                ttl = ttlSeconds(value);
+            }
+        }
+        String itemId = request.pathParam("id");
+        if (!UuidV7.isValid(itemId) || !allowed(user, request.clientIp(), itemId, "audio.m4a")) {
+            throw itemNotFound();
+        }
+        String[] row = db.read(c -> {
+            try (PreparedStatement ps = c.prepareStatement("SELECT status, media_version FROM items WHERE id = ?")) {
+                ps.setString(1, itemId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next() ? new String[] {rs.getString(1), Integer.toString(rs.getInt(2))} : null;
+                }
+            }
+        });
+        if (row == null) {
+            throw itemNotFound();
+        }
+        if (!"ready".equals(row[0])) {
+            throw new HttpError(409, "item_not_ready", "The item can't be played now");
+        }
+        int version = Integer.parseInt(row[1]);
+        long expiresAt = EpochMs.now(clock) + ttl * 1000L;
+        String sig = signer.sign(user.sessionId(), itemId, version, expiresAt);
+        Path versionDir = MediaVersions.versionDir(mediaDir.resolve(itemId), version);
+        Map<String, String> files = new LinkedHashMap<>();
+        for (String name : SIGNED_FILES) {
+            if (Files.isRegularFile(versionDir.resolve(name), LinkOption.NOFOLLOW_LINKS)) {
+                files.put(name, url(itemId, version, name) + "?sig=" + sig);
+            }
+        }
+        try {
+            Located original = locate(itemId, ORIGINAL);
+            if (Files.isRegularFile(mediaDir.resolve(itemId).resolve(original.fileName()), LinkOption.NOFOLLOW_LINKS)) {
+                files.put(ORIGINAL, url(itemId, version, ORIGINAL) + "?sig=" + sig);
+            }
+        } catch (HttpError e) {
+            // no served original
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("expiresAt", expiresAt);
+        out.put("mediaVersion", version);
+        out.put("files", files);
+        response.header("Cache-Control", "no-store");
+        response.json(200, out);
+    }
+
+    private static int ttlSeconds(JsonElement value) {
+        HttpError invalid = new HttpError(400, "invalid_ttl",
+                "ttlSeconds must be a whole number from " + SIGNED_TTL_MIN + " to " + SIGNED_TTL_MAX);
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
+            throw invalid;
+        }
+        double d = value.getAsDouble();
+        if (d != Math.rint(d) || d < SIGNED_TTL_MIN || d > SIGNED_TTL_MAX) {
+            throw invalid;
+        }
+        return (int) d;
+    }
+
+    /**
+     * Whether {@code sig} lets this request have the files of {@code itemId}'s version
+     * {@code version}: a valid MAC for them that hasn't expired, a live session (not revoked or
+     * expired) of an enabled user that isn't deleted, and that user's media access.
+     */
+    private boolean signedAllowed(String sig, String itemId, int version, String clientIp, String name)
+            throws SQLException {
+        long now = EpochMs.now(clock);
+        MediaUrlSigner.Signed signed = signer.verify(sig, itemId, version, now);
+        if (signed == null) {
+            return false;
+        }
+        String userId = db.read(c -> {
+            try (PreparedStatement ps = c.prepareStatement("SELECT s.user_id FROM sessions s JOIN users u"
+                    + " ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > ? AND u.disabled = 0"
+                    + " AND u.deleted_at IS NULL")) {
+                ps.setString(1, signed.sessionId());
+                ps.setLong(2, now);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next() ? rs.getString(1) : null;
+                }
+            }
+        });
+        return userId != null && allowed(new Actor.User(userId, signed.sessionId(), Actor.Via.BEARER), clientIp,
+                itemId, name);
     }
 
     /** {@code POST /api/items/{id}/view}: see the class comment. */
@@ -214,7 +359,14 @@ public final class MediaApi {
         if (versionParam != null && !VERSION.matcher(versionParam).matches()) {
             throw HttpError.notFound();
         }
-        if (!allowed(ActorResolver.actor(request), request.clientIp(), itemId, name)) {
+        String sig = request.query("sig");
+        if (sig != null) {
+            // a signed URL decides alone (no other credentials are looked at); only versioned URLs are signed
+            if (versionParam == null || !signedAllowed(sig, itemId, Integer.parseInt(versionParam),
+                    request.clientIp(), name)) {
+                throw forbidden();
+            }
+        } else if (!allowed(ActorResolver.actor(request), request.clientIp(), itemId, name)) {
             throw forbidden();
         }
         if (!UuidV7.isValid(itemId)) {
