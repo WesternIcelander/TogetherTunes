@@ -156,7 +156,7 @@ function watchNavAvatar(): void {
     const me = navUser;
     const old = document.querySelector("#site-nav .account-icon");
     if (me === undefined || old === null) return;
-    old.replaceWith(avatarElement({ kind: "user", id: me.id, avatarUrl: me.avatarUrl }, "account-icon"));
+    old.replaceWith(avatarElement({ kind: "user", id: me.id, name: me.name, avatarUrl: me.avatarUrl }, "account-icon"));
   });
 }
 
@@ -172,7 +172,7 @@ export function renderNav(me: Me): void {
     summary.className = "account-button";
     summary.title = "Account";
     // The profile picture (avatar.ts), or the placeholder.
-    const icon = avatarElement({ kind: "user", id: me.id, avatarUrl: me.avatarUrl }, "account-icon");
+    const icon = avatarElement({ kind: "user", id: me.id, name: me.name, avatarUrl: me.avatarUrl }, "account-icon");
     const who = document.createElement("span");
     who.className = "nav-who";
     who.textContent = me.name;

@@ -2992,8 +2992,54 @@ body.now-view-open.pb-idle .app-video * {
 .yt-page-results > li[draggable="true"] { cursor: grab; }
 
 /* Profile pictures (avatar.ts, docs/ui.md#profile-pictures): a picture is cropped to a circle at the
-   place's size. Without one, the placeholder: .avatar-none with .avatar-none-user or .avatar-none-guest
-   (today's person icon for both, until the graphics for them arrive). */
+   place's size. Without one, the placeholder (.avatar-none with .avatar-none-user or .avatar-none-guest,
+   which look the same): a circle with the first letter of the name on a palette colour picked by the
+   person's id (.avatar-c0 …, avatarletter.ts, which repeats these values for its contrast test), a light
+   and a dark version of each; a deleted user's circle is grey with no letter (.avatar-deleted). */
+:root {
+  --avatar-0: #c62828;
+  --avatar-1: #b23c00;
+  --avatar-2: #2e7d32;
+  --avatar-3: #00796b;
+  --avatar-4: #1565c0;
+  --avatar-5: #3949ab;
+  --avatar-6: #7b1fa2;
+  --avatar-7: #ad1457;
+  --avatar-8: #6d4c41;
+  --avatar-letter: #ffffff;
+  --avatar-deleted: #bdbdbd;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --avatar-0: #ef9a9a;
+    --avatar-1: #ffb74d;
+    --avatar-2: #a5d6a7;
+    --avatar-3: #80cbc4;
+    --avatar-4: #90caf9;
+    --avatar-5: #9fa8da;
+    --avatar-6: #ce93d8;
+    --avatar-7: #f48fb1;
+    --avatar-8: #bcaaa4;
+    --avatar-letter: #121212;
+    --avatar-deleted: #5f5f5f;
+  }
+}
+
+:root[data-theme="dark"] {
+  --avatar-0: #ef9a9a;
+  --avatar-1: #ffb74d;
+  --avatar-2: #a5d6a7;
+  --avatar-3: #80cbc4;
+  --avatar-4: #90caf9;
+  --avatar-5: #9fa8da;
+  --avatar-6: #ce93d8;
+  --avatar-7: #f48fb1;
+  --avatar-8: #bcaaa4;
+  --avatar-letter: #121212;
+  --avatar-deleted: #5f5f5f;
+}
+
 .avatar-img {
   display: inline-block;
   flex: none;
@@ -3006,22 +3052,58 @@ body.now-view-open.pb-idle .app-video * {
   align-items: center;
   justify-content: center;
   flex: none;
+  box-sizing: border-box;
+  border: none;
+  border-radius: 50%;
+  overflow: hidden;
+  color: var(--avatar-letter);
+  font-weight: bold;
+  line-height: 1;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-img.account-icon {
+.avatar-c0 { background: var(--avatar-0); }
+.avatar-c1 { background: var(--avatar-1); }
+.avatar-c2 { background: var(--avatar-2); }
+.avatar-c3 { background: var(--avatar-3); }
+.avatar-c4 { background: var(--avatar-4); }
+.avatar-c5 { background: var(--avatar-5); }
+.avatar-c6 { background: var(--avatar-6); }
+.avatar-c7 { background: var(--avatar-7); }
+.avatar-c8 { background: var(--avatar-8); }
+.avatar-deleted { background: var(--avatar-deleted); }
+
+/* Each place's size; the letter is half the circle. */
+img.account-icon,
+.avatar-none.account-icon {
   width: 2rem;
   height: 2rem;
   border: none;
 }
 
-img.person-icon {
+.avatar-none.account-icon {
+  font-size: 1rem;
+}
+
+img.person-icon,
+.avatar-none.person-icon {
   width: 1.75rem;
   height: 1.75rem;
 }
 
-img.m-tab-icon {
+.avatar-none.person-icon {
+  font-size: 0.875rem;
+}
+
+img.m-tab-icon,
+.avatar-none.m-tab-icon {
   width: 1.5rem;
   height: 1.5rem;
+}
+
+.avatar-none.m-tab-icon {
+  font-size: 0.75rem;
 }
 
 .avatar-large {
@@ -3030,9 +3112,6 @@ img.m-tab-icon {
 }
 
 .avatar-none.avatar-large {
-  box-sizing: border-box;
-  border: 2px solid currentColor;
-  border-radius: 50%;
   font-size: 3rem;
 }
 

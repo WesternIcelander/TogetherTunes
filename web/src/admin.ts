@@ -254,7 +254,7 @@ async function purge(id: string): Promise<boolean> {
 function deletedRow(user: DeletedUser): HTMLTableRowElement {
   const purgeButton = h("button", { type: "button", class: "danger", text: "Purge…" });
   const row = h("tr", { "data-id": user.id, class: "user-deleted" },
-    h("td", { class: "user-avatar" }, avatarElement({ kind: "user", id: user.id }, "person-icon")),
+    h("td", { class: "user-avatar" }, avatarElement({ kind: "user", id: user.id, deleted: true }, "person-icon")),
     h("td", { class: "actor-deleted", text: "Deleted user" }),
     h("td", { colspan: "2" }, h("code", { text: user.id })),
     h("td", {}, deletedRowText(user.deletedAt), " ", purgeButton));
@@ -277,7 +277,7 @@ function userStatus(user: User): string {
 
 function userRow(user: User): HTMLTableRowElement {
   const row = h("tr", { "data-id": user.id },
-    h("td", { class: "user-avatar" }, avatarElement({ kind: "user", id: user.id, avatarUrl: user.avatarUrl }, "person-icon")),
+    h("td", { class: "user-avatar" }, avatarElement({ kind: "user", id: user.id, name: user.displayName || user.username, avatarUrl: user.avatarUrl }, "person-icon")),
     h("td", { text: user.username }),
     h("td", { text: user.displayName }),
     h("td", { text: user.roles.map((r) => r.name).join(", ") }),
@@ -311,6 +311,7 @@ async function showUser(user: User): Promise<void> {
   // Profile picture: the same picker and crop modal as Settings → Account.
   const picture = avatarControls({
     userId: user.id,
+    name: user.displayName || user.username,
     avatarUrl: user.avatarUrl,
     path: userPath + "/avatar",
     removeQuestion: `Remove ${user.username}'s profile picture?`,

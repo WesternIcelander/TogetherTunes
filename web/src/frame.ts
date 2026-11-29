@@ -262,8 +262,11 @@ export class Frame {
   /** The Account tab's icon: the user's profile picture, or the placeholder (avatar.ts). */
   #accountTabIcon(): HTMLElement {
     const me = this.#me;
-    return me?.kind === "user" ? avatarElement({ kind: "user", id: me.id, avatarUrl: me.avatarUrl }, "m-tab-icon")
-      : avatarPlaceholder("user", "m-tab-icon");
+    if (me?.kind === "user") {
+      return avatarElement({ kind: "user", id: me.id, name: me.name, avatarUrl: me.avatarUrl }, "m-tab-icon");
+    }
+    if (me?.kind === "guest") return avatarPlaceholder({ kind: "guest", id: me.id, name: me.name }, "m-tab-icon");
+    return h("span", { class: "m-tab-icon", "aria-hidden": "true", text: TAB_ICONS.account });
   }
 
   #drawAccountTab(): void {

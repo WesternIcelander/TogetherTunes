@@ -198,6 +198,8 @@ function cropModal(img: HTMLImageElement, save: (c: Crop) => Promise<void>): Pro
 /** What {@link avatarControls} changes: whose picture, where it goes, and who is told. */
 export interface AvatarTarget {
   userId: string;
+  /** The name shown for the user (its letter shows without a picture). */
+  name: string;
   /** The current picture, when there is one. */
   avatarUrl?: string;
   /** `PUT` (the cropped square as PNG) and `DELETE` go here: `/api/me/avatar` or the admin route. */
@@ -225,7 +227,7 @@ export function avatarControls(target: AvatarTarget): HTMLElement {
   const status = h("p", { class: "muted small", role: "status" });
   const error = h("p", { class: "error", role: "alert" });
   const show = (): void => {
-    current.replaceChildren(avatarElement({ kind: "user", id: target.userId, avatarUrl }, "avatar-large"));
+    current.replaceChildren(avatarElement({ kind: "user", id: target.userId, name: target.name, avatarUrl }, "avatar-large"));
     remove.hidden = avatarUrl === undefined;
   };
   const changed = (url: string | undefined): void => {
@@ -288,6 +290,7 @@ export function avatarControls(target: AvatarTarget): HTMLElement {
 export function setUpAvatarSection(root: HTMLElement, me: MeUser, signal: AbortSignal): void {
   root.replaceChildren(h("h3", { text: "Profile picture" }), avatarControls({
     userId: me.id,
+    name: me.name,
     avatarUrl: me.avatarUrl,
     path: "/api/me/avatar",
     removeQuestion: "Remove your profile picture?",
