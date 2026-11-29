@@ -310,7 +310,7 @@ public final class Roles {
     }
 
     private static void requireUser(Connection c, String userId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM users WHERE id = ?")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM users WHERE id = ? AND deleted_at IS NULL")) {
             ps.setString(1, userId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {

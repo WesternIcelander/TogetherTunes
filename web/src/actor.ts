@@ -8,6 +8,8 @@ export interface ActorRef {
   isGuest: boolean;
   /** The profile picture (users who have one; sent in a room's people list). */
   avatarUrl?: string;
+  /** A deleted account (docs/auth.md#deleting-an-account): named "Deleted user", no picture, no link. */
+  deleted?: boolean;
 }
 
 /**
@@ -16,7 +18,7 @@ export interface ActorRef {
  */
 export function actorLabel(actor: ActorRef): HTMLElement {
   const span = document.createElement("span");
-  span.className = "actor";
+  span.className = actor.deleted === true ? "actor actor-deleted" : "actor";
   span.append(actor.name);
   if (actor.isGuest) {
     const badge = document.createElement("span");

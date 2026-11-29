@@ -571,6 +571,13 @@ public final class Main {
                 roomRegistry, roomQueue, database, Clock.systemUTC());
         roomSocket.covers(new io.siggi.togethertunes.library.Covers(dataDir));
         roomSocket.autoplay(autoplaySelections); // autoplay.resume
+        // Account deletion (DELETE /api/me, DELETE /api/admin/users/{id}; docs/auth.md#deleting-an-account):
+        // the rooms the user owns go too, their sockets end, their uploads and picture are removed.
+        io.siggi.togethertunes.rooms.AccountDeletion accountDeletion = new io.siggi.togethertunes.rooms.AccountDeletion(
+                database, users, roomRegistry, roomsApi, Clock.systemUTC())
+                .sockets(roomSocket).uploads(uploads).imports(libraryImports).avatars(avatars);
+        me.accountDeleter(accountDeletion);
+        admin.accountDeleter(accountDeletion);
         Router appRouter = router(config, staticFiles, actors, setup, auth, sessionsApi, me, admin, providersApi, activity,
                 uploadsApi, youtubeApi, libraryApi, itemsApi, playlistsApi, userLibrariesApi, mediaApi,
                 roomsApi, roomSocket);

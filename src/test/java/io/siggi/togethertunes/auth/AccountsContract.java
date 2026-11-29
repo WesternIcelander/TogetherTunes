@@ -186,6 +186,10 @@ abstract class AccountsContract {
         assertEquals("fallback", Accounts.validDisplayName("   ", "fallback"));
         assertEquals("👩‍💻 Dev", Accounts.validDisplayName("👩‍💻   Dev", "f"));
         assertEquals("🎵".repeat(64), Accounts.validDisplayName("🎵".repeat(64), "f"));
+        // Deleted accounts are shown by "Deleted user": no live account may take it.
+        assertEquals(400, assertThrows(HttpError.class, () -> Accounts.validDisplayName(" deleted   USER ", "f"))
+                .status());
+        assertEquals("Deleted users", Accounts.validDisplayName("Deleted users", "f"));
     }
 
     @Test

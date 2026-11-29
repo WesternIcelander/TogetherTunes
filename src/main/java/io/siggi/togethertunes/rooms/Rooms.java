@@ -1487,7 +1487,7 @@ public final class Rooms {
             return null;
         }
         return db.read(c -> {
-            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM users WHERE "
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM users WHERE deleted_at IS NULL AND "
                     + db.dialect().equalsIgnoreCase("username"))) {
                 ps.setString(1, Dialect.foldCase(name));
                 try (ResultSet rs = ps.executeQuery()) {
@@ -1497,12 +1497,12 @@ public final class Rooms {
         });
     }
 
-    /** {@code users.disabled} for a user, or {@code null} if there is no such user. */
+    /** {@code users.disabled} for a user, or {@code null} if there is no such user (or it was deleted). */
     private static Boolean userDisabled(Connection c, String userId) throws SQLException {
         if (userId == null || userId.isEmpty()) {
             return null;
         }
-        try (PreparedStatement ps = c.prepareStatement("SELECT disabled FROM users WHERE id = ?")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT disabled FROM users WHERE id = ? AND deleted_at IS NULL")) {
             ps.setString(1, userId);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? rs.getInt(1) != 0 : null;

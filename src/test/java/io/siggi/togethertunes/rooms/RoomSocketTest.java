@@ -1486,6 +1486,41 @@ class RoomSocketTest {
                 && m.get("reason").getAsString().equals("session_ended")), c.seen.toString());
     }
 
+    /**
+     * A deleted account ({@link AccountDeletion}): its sockets end at once ({@code kicked}
+     * {@code session_ended}, then closed), and its waiting request leaves the room live.
+     */
+    @Test
+    void aDeletedAccountsSocketsEndAndItsRequestsGo() throws Exception {
+        room("gone", "public", "open");
+        String songA = item("A");
+        String songB = item("B");
+        Client owner = connect(alice, null);
+        owner.ok("{\"type\":\"join\",\"room\":\"gone\"}");
+        Client c = connect(bob, null);
+        c.ok("{\"type\":\"join\",\"room\":\"gone\"}");
+        owner.ok("{\"type\":\"queue.add\",\"itemId\":\"" + songA + "\"}");
+        String bobEntry = c.ok("{\"type\":\"queue.add\",\"itemId\":\"" + songB + "\"}").get("entryId").getAsString();
+        owner.await(m -> m.get("type").getAsString().equals("state") && queued(m, bobEntry) != null
+                || m.has("changes") && m.toString().contains(bobEntry));
+
+        new AccountDeletion(db, new Users(db, new Passwords(new Passwords.Params(64, 1, 1)), clock), wiring.registry(),
+                wiring.api(), clock).sockets(wiring.socket()).delete(bobId, bobId, null);
+
+        JsonObject kicked = c.await("kicked");
+        assertEquals("session_ended", kicked.get("reason").getAsString());
+        owner.await(m -> m.get("type").getAsString().equals("state") && m.has("queue") && queued(m, bobEntry) == null);
+        assertEquals("removed", db.read(conn -> {
+            try (PreparedStatement ps = conn.prepareStatement("SELECT state FROM queue_entries WHERE id = ?")) {
+                ps.setString(1, bobEntry);
+                try (java.sql.ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    return rs.getString(1);
+                }
+            }
+        }));
+    }
+
     @Test
     void bigQueuesGetDeltas() throws Exception {
         String roomId = room("big", "public", "owner");

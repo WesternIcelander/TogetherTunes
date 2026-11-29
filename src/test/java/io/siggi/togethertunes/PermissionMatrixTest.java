@@ -127,6 +127,10 @@ class PermissionMatrixTest {
             return new Call("GET", path, null, true);
         }
 
+        Call withBody(String json) {
+            return new Call(method, path, json, websocket, headers);
+        }
+
         Call withHeader(String name, String value) {
             Map<String, String> h = new LinkedHashMap<>(headers);
             h.put(name, value);
@@ -183,6 +187,9 @@ class PermissionMatrixTest {
             // Me: users and guests manage themselves; an anonymous caller only reads.
             row("GET /api/me", c -> Call.get("/api/me"), 200, 200, 200, 200),
             row("PATCH /api/me", c -> Call.patch("/api/me", c.selfRenameJson()), 401, 200, 200, 200),
+            // Deleting one's own account (confirmed with the password): users only.
+            row("DELETE /api/me", c -> Call.delete("/api/me").withBody("{\"password\":\"" + c.password + "\"}"),
+                    401, 401, 204, 204),
             row("POST /api/me/password", c -> Call.post("/api/me/password", c.passwordChangeJson()), 401, 401, 204, 204),
             row("POST /api/me/guest", c -> Call.post("/api/me/guest", null), 201, 200, 409, 409),
             row("PATCH /api/me/guest", c -> Call.patch("/api/me/guest", c.guestRenameJson()), 401, 200, 409, 409),
@@ -218,6 +225,7 @@ class PermissionMatrixTest {
             admin("GET /api/admin/users/{id}", c -> Call.get("/api/admin/users/" + c.targetUserId()), 200),
             admin("PATCH /api/admin/users/{id}", c -> Call.patch("/api/admin/users/" + c.targetUserId(),
                     "{\"displayName\":\"Renamed\"}"), 200),
+            admin("DELETE /api/admin/users/{id}", c -> Call.delete("/api/admin/users/" + c.targetUserId()), 204),
             admin("POST /api/admin/users/{id}/password", c -> Call.post("/api/admin/users/" + c.targetUserId()
                     + "/password", "{\"password\":\"temporary-password\"}"), 204),
             // No PNG: the admin reaches the image check (the same as PUT /api/me/avatar).
@@ -541,15 +549,22 @@ class PermissionMatrixTest {
                 new RateLimiter("register", 100_000, 1, clock), new RateLimiter("login", 100_000, 1, clock));
         TestUploads.RoomsWiring roomsWiring = TestUploads.rooms(database, dir, config, settings,
                 permissions, actors, new IdentityTickets(), clock);
+        // Account deletion (DELETE /api/me, DELETE /api/admin/users/{id}).
+        io.siggi.togethertunes.rooms.AccountDeletion deletion = new io.siggi.togethertunes.rooms.AccountDeletion(
+                database, users, roomsWiring.registry(), roomsWiring.api(), clock).sockets(roomsWiring.socket());
+        MeApi me = withUserSettings(new MeApi(accounts, users, permissions, guests, settings, new IdentityTickets()),
+                accounts, permissions);
+        me.accountDeleter(deletion);
+        AdminApi admin = TestUploads.withLibraryImport(new AdminApi(database, accounts, users, new Roles(database),
+                permissions, settings), database, dir, config, permissions, List.of(importSource()), clock);
+        admin.accountDeleter(deletion);
         router = Main.router(config, staticFiles, actors,
                 new SetupApi(accounts, sessions, config.secureCookies(), limits),
                 invitingAuth(new AuthApi(accounts, sessions, settings, config.secureCookies(), limits),
                         permissions, config),
                 new SessionsApi(sessions, accounts, config.secureCookies()),
-                withUserSettings(new MeApi(accounts, users, permissions, guests, settings, new IdentityTickets()), accounts,
-                        permissions),
-                TestUploads.withLibraryImport(new AdminApi(database, accounts, users, new Roles(database), permissions,
-                        settings), database, dir, config, permissions, List.of(importSource()), clock),
+                me,
+                admin,
                 TestUploads.providersApi(database, config, settings, accounts),
                 AdminActivityApi.create(database, guests, permissions, clock),
                 TestUploads.api(database, dir, config, permissions, clock),

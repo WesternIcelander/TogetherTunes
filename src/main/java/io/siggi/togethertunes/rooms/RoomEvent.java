@@ -125,4 +125,12 @@ public interface RoomEvent {
      */
     record AutoplayStopChanged(boolean stopped) implements RoomEvent {
     }
+
+    /**
+     * An account was deleted ({@link AccountDeletion}): its waiting entries, votes and skip votes in
+     * this room are gone, and wherever it is credited it now shows as "Deleted user". Every socket
+     * gets the full state again (names in it changed), and the user's own sockets are re-checked.
+     */
+    record AccountDeleted(String userId) implements RoomEvent {
+    }
 }

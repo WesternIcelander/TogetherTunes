@@ -31,7 +31,8 @@ import java.util.Objects;
  * {@code A–Z a–z 0–9 . _ -}, starting with a letter or digit; surrounding whitespace is ignored.
  * They are unique case-insensitively but stored as typed. <b>Display names:</b> trimmed, inner
  * whitespace collapsed to one space, 1–{@value #DISPLAY_NAME_MAX} characters, no control
- * characters; the username when left out. <b>Passwords:</b> {@link Passwords#problem}.
+ * characters, not {@value ActorRef#DELETED_NAME} (in any case: deleted accounts are shown by it);
+ * the username when left out. <b>Passwords:</b> {@link Passwords#problem}.
  */
 public final class Accounts {
     public static final int USERNAME_MIN = 3;
@@ -370,6 +371,57 @@ public final class Accounts {
         });
     }
 
+    /** {@code audit_log} action of a wrong password given to delete one's own account. */
+    public static final String AUDIT_DELETE_FAILED = "auth.delete_failed";
+
+    /**
+     * Checks a user's confirmation for deleting their own account ({@code DELETE /api/me},
+     * {@code docs/auth.md#deleting-an-account}): an account with a local password gives it
+     * ({@code password}; through the login backoff like {@link #changePassword}, a wrong one audited
+     * as {@value #AUDIT_DELETE_FAILED}); one without types its username ({@code username}, ignoring
+     * case and surrounding whitespace).
+     *
+     * @throws HttpError 401 {@code not_authenticated} (no such enabled user); 403 {@code wrong_password};
+     *                   422 {@code confirmation_mismatch}; 429 {@code rate_limited}
+     */
+    public void confirmDeletion(String userId, String password, String username, String ip) throws SQLException {
+        Credential credential = db.read(c -> {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT u.username FROM users u WHERE u.id = ? AND u.disabled = 0")) {
+                ps.setString(1, userId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next() ? credential(c, rs.getString(1)) : null;
+                }
+            }
+        });
+        if (credential == null) {
+            throw new HttpError(401, "not_authenticated", "Log in first");
+        }
+        if (credential.hash() == null) {
+            if (username == null || !username.strip().equalsIgnoreCase(credential.username())) {
+                throw new HttpError(422, "confirmation_mismatch", "Type your username to confirm");
+            }
+            return;
+        }
+        LoginThrottle.Attempt attempt;
+        try {
+            attempt = throttle.begin(ip, credential.username());
+        } catch (LoginThrottle.Locked locked) {
+            throw HttpError.tooManyRequests("Too many wrong passwords; try again later", locked.refusal().retryAfterMs());
+        }
+        boolean ok = password != null && password.length() <= 2 * Passwords.MAX_LENGTH
+                && passwords.verify(password, credential.hash());
+        if (!ok) {
+            long now = EpochMs.now(clock);
+            db.write(c -> {
+                AuditLog.write(c, now, userId, null, ip, AUDIT_DELETE_FAILED, userId, null);
+                return null;
+            });
+            throw new HttpError(403, "wrong_password", "The password is wrong");
+        }
+        attempt.succeeded();
+    }
+
     /** {@code audit_log} action of a user changing their own password. */
     public static final String AUDIT_PASSWORD_CHANGED = "auth.password_changed";
     /** {@code audit_log} action of a password change refused for a wrong current password. */
@@ -529,6 +581,10 @@ public final class Accounts {
         if (!ok) {
             throw new HttpError(400, "invalid_display_name", "Display names are 1 to " + DISPLAY_NAME_MAX
                     + " characters, without control characters");
+        }
+        if (name.equalsIgnoreCase(ActorRef.DELETED_NAME)) {
+            throw new HttpError(400, "invalid_display_name", "\"" + ActorRef.DELETED_NAME
+                    + "\" is reserved for deleted accounts");
         }
         return name;
     }

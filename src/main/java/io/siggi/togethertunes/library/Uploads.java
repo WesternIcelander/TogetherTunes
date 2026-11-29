@@ -1012,6 +1012,60 @@ public final class Uploads {
     }
 
     /**
+     * Deletes every upload of a user (an account being deleted, {@code docs/auth.md#deleting-an-account}):
+     * the rows and the part files of the unfinished ones. An upload a request is writing to right now
+     * waits for it (up to 10 s); one still busy then is left to the stale-upload sweep, which also
+     * removes its file.
+     *
+     * @return how many uploads were deleted
+     */
+    public int deleteOfUser(String userId) throws SQLException, IOException {
+        List<String> ids = db.read(c -> {
+            List<String> out = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM uploads WHERE user_id = ?")) {
+                ps.setString(1, userId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        out.add(rs.getString(1));
+                    }
+                }
+            }
+            return out;
+        });
+        int deleted = 0;
+        for (String id : ids) {
+            Session session = sessions.computeIfAbsent(id, k -> new Session());
+            boolean locked;
+            try {
+                locked = session.lock.tryLock(10, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted while deleting uploads", e);
+            }
+            if (!locked) {
+                continue;
+            }
+            try {
+                int rows = db.write(c -> {
+                    try (PreparedStatement ps = c.prepareStatement("DELETE FROM uploads WHERE id = ? AND user_id = ?")) {
+                        ps.setString(1, id);
+                        ps.setString(2, userId);
+                        return ps.executeUpdate();
+                    }
+                });
+                if (rows > 0) {
+                    Files.deleteIfExists(partFile(id));
+                    deleted++;
+                }
+            } finally {
+                session.lock.unlock();
+                sessions.remove(id, session);
+            }
+        }
+        return deleted;
+    }
+
+    /**
      * Deletes uploads not touched for {@link #STALE_AFTER} (with their part files) and part files
      * that have no row, and guest quota rows that no longer count ({@link GuestUploadQuota#sweep}). An upload a request is working on right now is skipped.
      *

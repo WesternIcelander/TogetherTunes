@@ -372,6 +372,21 @@ public final class RoomState {
         }
     }
 
+    /** Drops every vote and skip vote of voter {@code key} (an account deleted); whether there was one. */
+    boolean removeVoter(String key) {
+        boolean any = false;
+        for (java.util.Iterator<Map<String, Integer>> it = votes.values().iterator(); it.hasNext(); ) {
+            Map<String, Integer> byVoter = it.next();
+            if (byVoter.remove(key) != null) {
+                any = true;
+                if (byVoter.isEmpty()) {
+                    it.remove();
+                }
+            }
+        }
+        return skipVotes.remove(key) | any;
+    }
+
     void addSkipVote(String voterKey) {
         skipVotes.add(voterKey);
     }

@@ -314,6 +314,12 @@ table.list tbody tr.selected {
   opacity: 0.75;
 }
 
+/* A deleted account (web/src/actor.ts): "Deleted user", muted. */
+.actor-deleted {
+  font-style: italic;
+  opacity: 0.75;
+}
+
 /* Site navigation (web/src/session.ts renderNav). */
 .site-nav {
   display: flex;

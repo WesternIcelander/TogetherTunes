@@ -110,10 +110,10 @@ public final class Avatars {
         }
     }
 
-    /** Whether a user with this id exists (disabled ones too). */
+    /** Whether a user with this id exists (disabled ones too, not deleted ones). */
     public boolean userExists(String userId) throws SQLException {
         return db.read(c -> {
-            try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM users WHERE id = ?")) {
+            try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM users WHERE id = ? AND deleted_at IS NULL")) {
                 ps.setString(1, userId);
                 try (ResultSet rs = ps.executeQuery()) {
                     return rs.next();

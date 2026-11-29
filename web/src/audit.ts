@@ -29,7 +29,7 @@ export const AUDIT_ACTIONS: readonly string[] = [
   "admin.settings_changed",
   "admin.user_created", "admin.user_password_set", "admin.user_roles_set", "admin.user_updated",
   "admin.youtube_service_update", "admin.ytdlp_update",
-  "auth.identity_linked", "auth.identity_unlinked", "auth.login", "auth.login_failed", "auth.login_throttled",
+  "auth.delete_failed", "auth.identity_linked", "auth.identity_unlinked", "auth.login", "auth.login_failed", "auth.login_throttled",
   "auth.logout", "auth.password_change_failed", "auth.password_changed", "auth.session_revoked",
   "auth.sessions_revoked", "auth.token",
   "guest.created", "guest.merged", "guest.renamed",
@@ -40,7 +40,7 @@ export const AUDIT_ACTIONS: readonly string[] = [
   "room.member_role", "room.output_created", "room.output_deleted", "room.output_token_rotated",
   "room.output_updated", "room.owner_transferred", "room.updated", "room.user_restricted",
   "room.user_restriction_lifted",
-  "user.avatar_changed", "user.avatar_removed",
+  "user.avatar_changed", "user.avatar_removed", "user.deleted",
 ];
 
 /** The request path for one page: empty filters are left out, `cursor` continues a listing. */

@@ -267,6 +267,7 @@ class DtoIpLeakTest {
             Map.entry("io.siggi.togethertunes.auth.AuthApi$PasswordChangeRequest", "request body (inbound)"),
             Map.entry("io.siggi.togethertunes.auth.MeApi$GuestRequest", "request body (inbound)"),
             Map.entry("io.siggi.togethertunes.auth.MeApi$PatchRequest", "request body (inbound)"),
+            Map.entry("io.siggi.togethertunes.auth.MeApi$DeleteRequest", "request body (inbound)"),
             Map.entry("io.siggi.togethertunes.auth.SetupApi$SetupRequest", "request body (inbound)"),
             Map.entry("io.siggi.togethertunes.storage.DiskSpace$Usage", "free/total bytes of the data volume, server-side only"),
             Map.entry("io.siggi.togethertunes.storage.DiskSpace$Status", "free space numbers; GET /api/admin/storage builds its JSON field by field (no IPs)"),
@@ -445,6 +446,7 @@ class DtoIpLeakTest {
                     "which room a guest's or anonymous socket is in (a guest id or an IP key), in memory only for"
                     + " the media access check; never sent"),
             Map.entry("io.siggi.togethertunes.rooms.RoomEvent$RoomUpdated", "executor -> listeners, in memory only"),
+            Map.entry("io.siggi.togethertunes.rooms.RoomEvent$AccountDeleted", "executor -> listeners, in memory only"),
             Map.entry("io.siggi.togethertunes.rooms.RoomEvent$TimelineChanged", "executor -> listeners, in memory only"),
             Map.entry("io.siggi.togethertunes.rooms.RoomEvent$EntryStateChanged", "executor -> listeners, in memory only"),
             Map.entry("io.siggi.togethertunes.rooms.RoomEvent$VotesChanged", "executor -> listeners, in memory only"),
@@ -698,6 +700,22 @@ class DtoIpLeakTest {
         } catch (UnknownHostException e) {
             return false;
         }
+    }
+
+    /**
+     * A deleted account ({@code docs/auth.md#deleting-an-account}) is shown everywhere as
+     * {@code {kind: "user", id, name: "Deleted user", isGuest: false, deleted: true}}: nothing else, no IP.
+     */
+    @Test
+    void deletedActorShapeHasNoIp() {
+        String json = Json.GSON.toJson(io.siggi.togethertunes.auth.ActorRef.user("0190d4f3-6c2a-7b3e-9f00-1a2b3c4d5e6f",
+                io.siggi.togethertunes.auth.ActorRef.DELETED_NAME));
+        JsonObject o = JsonParser.parseString(json).getAsJsonObject();
+        assertEquals(Set.of("kind", "id", "name", "isGuest", "deleted"), o.keySet());
+        assertEquals("user", o.get("kind").getAsString());
+        assertEquals("Deleted user", o.get("name").getAsString());
+        assertTrue(o.get("deleted").getAsBoolean());
+        assertEquals(List.of(), ipsIn(json));
     }
 
     @Test

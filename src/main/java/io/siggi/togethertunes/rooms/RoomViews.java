@@ -545,7 +545,7 @@ final class RoomViews {
             o.addProperty("state", h.state());
             o.add("item", item(l, h.itemId()));
             ActorRef by = addedBy(l, h.addedByUserId(), h.addedByGuestId());
-            if (by != null && h.addedByName() != null && !h.addedByName().isEmpty()) {
+            if (by != null && !by.isDeleted() && h.addedByName() != null && !h.addedByName().isEmpty()) {
                 by = by.isGuest() ? ActorRef.guest(by.id(), h.addedByName()) : ActorRef.user(by.id(), h.addedByName());
             }
             if (by != null) {

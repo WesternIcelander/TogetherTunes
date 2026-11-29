@@ -14,8 +14,9 @@ import { avatarElement } from "./avatar.js";
 import { avatarControls, ownAvatarChanged } from "./avatarui.js";
 import { mountJobs, type JobsView } from "./jobs.js";
 import { mountLibraryImport } from "./libimportui.js";
-import { confirmModal } from "./modal.js";
-import { viewScope } from "./nav.js";
+import { confirmModal, promptModal } from "./modal.js";
+import { rememberPlaying, viewScope } from "./nav.js";
+import { checkUser, deleteError, deleteUserText } from "./accountdelete.js";
 import { adjustedNotice, coupledChange } from "./roomsettings.js";
 import { formatGib, parseGib, storageText, type StorageStatus } from "./storage.js";
 import { isAdmin, onReady, renderNav, requireUser, type MeUser } from "./session.js";
@@ -340,6 +341,38 @@ async function showUser(user: User): Promise<void> {
     });
   });
 
+  // Delete the account (docs/auth.md#deleting-an-account): the username typed out.
+  const deleteButton = h("button", { type: "button", class: "danger", text: "Delete user…" });
+  deleteButton.addEventListener("click", () => {
+    void promptModal(deleteUserText(user.username), {
+      title: "Delete user",
+      okLabel: "Delete user",
+      danger: true,
+      placeholder: user.username,
+      validate: (text) => checkUser(text, user.username),
+      action: async () => {
+        try {
+          await api("DELETE", userPath);
+        } catch (e) {
+          return deleteError(e instanceof ApiError ? e.code : undefined, e instanceof Error ? e.message : String(e));
+        }
+        if (signedIn !== undefined && signedIn.id === user.id) {
+          // Deleted their own account: logged out, start over at the front page.
+          rememberPlaying(null);
+          location.assign("/");
+          return null;
+        }
+        status(`Deleted ${user.username}.`);
+        selectedUserId = undefined;
+        panel.hidden = true;
+        panel.replaceChildren();
+        await loadUsers(true);
+        return null;
+      },
+      signal: VIEW.signal,
+    });
+  });
+
   panel.replaceChildren(
     h("h3", { text: user.username }),
     h("p", { class: "muted", text: `Created ${new Date(user.createdAt).toLocaleString()} · ${userStatus(user)}`
@@ -347,7 +380,9 @@ async function showUser(user: User): Promise<void> {
     h("h4", { text: "Profile picture" }), picture,
     nameForm, roleForm, passwordForm,
     h("div", { class: "row" }, disableButton, disableError),
-    mountLibraryImport(user.id, VIEW.signal));
+    mountLibraryImport(user.id, VIEW.signal),
+    h("h4", { text: "Delete user" }),
+    h("div", { class: "row" }, deleteButton));
   panel.hidden = false;
 }
 

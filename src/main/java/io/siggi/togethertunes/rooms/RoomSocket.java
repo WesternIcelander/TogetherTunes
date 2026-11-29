@@ -105,6 +105,8 @@ public final class RoomSocket {
     private final RoomViews views;
     private final Clock clock;
     private final Map<RoomExecutor, RoomBroadcaster> broadcasters = new ConcurrentHashMap<>();
+    /** The open sockets ({@link #endUser}). */
+    private final java.util.Set<Connection> connections = ConcurrentHashMap.newKeySet();
     private volatile RoomOutputs outputs = RoomOutputs.NONE;
     private volatile IngestProgress ingestProgress = IngestProgress.NONE;
     private volatile long ingestIntervalMs = RoomBroadcaster.INGEST_INTERVAL_MS;
@@ -138,8 +140,27 @@ public final class RoomSocket {
 
     private WebSockets.Session open(Request request, SimpleWebsocket ws) throws Exception {
         Connection c = new Connection(ws, ActorResolver.actor(request), ActorResolver.Credentials.of(request));
+        connections.add(c);
         c.sendIdentity();
         return c;
+    }
+
+    /**
+     * Ends every socket of user {@code userId} at once (an account deleted): each leaves its room,
+     * gets {@code kicked} ({@code session_ended}) and is closed, as a disabled user's socket is on its
+     * next action. Any thread.
+     *
+     * @return how many sockets were ended
+     */
+    public int endUser(String userId) {
+        int n = 0;
+        for (Connection c : connections) {
+            if (c.actor() instanceof Actor.User u && u.userId().equals(userId)) {
+                c.end();
+                n++;
+            }
+        }
+        return n;
     }
 
     /** The broadcaster of a room executor, made and registered on first use. */
@@ -542,6 +563,7 @@ public final class RoomSocket {
 
         @Override
         public void onClose(WebSocketCloseInfo info) {
+            connections.remove(this);
             closed = true;
             leaveRoom();
             soundClose();
@@ -901,6 +923,17 @@ public final class RoomSocket {
                     joined = null;
                     registry.mediaAccess().exit(id);
                 }
+            }
+        }
+
+        /** The identity is gone for good: leave the room, {@code kicked session_ended}, close. */
+        void end() {
+            leaveRoom();
+            kicked("session_ended");
+            ending = true;
+            if (!closed) {
+                closed = true;
+                outbox.offer(CLOSE_ENDED);
             }
         }
 

@@ -450,11 +450,21 @@ public final class RoomsApi {
 
     private void delete(Request request, Response response) throws Exception {
         Actor.User user = user(request);
-        String id = roomId(request);
+        deleteRoom(user, roomId(request), request.clientIp());
+        response.empty(204);
+    }
+
+    /**
+     * Deletes a room as {@code DELETE /api/rooms/{room}} does ({@link Rooms#delete}, on the room's
+     * executor, which closes it; the listeners in it get the deleted-room choice, the delete
+     * listener stops its outputs' extras), as {@code user}. Also used for the rooms of an account
+     * being deleted, with the owner as {@code user}.
+     */
+    public void deleteRoom(Actor.User user, String id, String clientIp) throws Exception {
         AloneSessions sessions = alone;
         List<String> wereIn = new ArrayList<>();
         String deleted = registry.call(id, tx -> {
-            String roomId = rooms.delete(user, id, request.clientIp(), sessions == null ? null : (c, rid, now) -> {
+            String roomId = rooms.delete(user, id, clientIp, sessions == null ? null : (c, rid, now) -> {
                 wereIn.clear(); // the transaction may run again
                 wereIn.addAll(sessions.roomDeleting(c, tx.state(), now));
             });
@@ -470,7 +480,6 @@ public final class RoomsApi {
             System.getLogger(RoomsApi.class.getName()).log(System.Logger.Level.WARNING,
                     "After deleting room " + deleted + ": " + e, e);
         }
-        response.empty(204);
     }
 
     private void members(Request request, Response response) throws Exception {

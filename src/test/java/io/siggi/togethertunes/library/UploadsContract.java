@@ -1103,6 +1103,20 @@ abstract class UploadsContract {
                 new SongDetails(null, "leon chang", 4, 4, null, null, null, null, null, null, null, null)), meta);
     }
 
+    /** A deleted account's uploads go at once, with their files; other people's stay. */
+    @Test
+    void deleteOfUserRemovesTheirUploads() throws Exception {
+        byte[] file = random(100, 5);
+        String mine = create(alice, "mine.bin", 1000);
+        expect(200, chunk(server, alice, mine, Arrays.copyOf(file, 1000), 0, 100));
+        String mine2 = create(alice, "mine2.bin", 1000);
+        String theirs = create(bob, "theirs.bin", 1000);
+        assertEquals(2, uploads.deleteOfUser(aliceId));
+        assertEquals(List.of(theirs + ".part"), partFiles());
+        assertEquals("upload_not_found", json(alice, "GET", "/api/uploads/" + mine2, null).error());
+        assertEquals(0, received(bob, theirs));
+    }
+
     /** Uploads untouched for a day go, with their files; so do part files without a row. */
     @Test
     void sweepDeletesAbandonedUploads() throws Exception {

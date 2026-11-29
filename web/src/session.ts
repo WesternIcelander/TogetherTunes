@@ -18,6 +18,8 @@ export interface MeUser {
   mustChangePassword: boolean;
   isGuest: false;
   permissions: string[];
+  /** Whether the account has a local password (deleting it asks for it; otherwise for the username). */
+  hasPassword?: boolean;
   /** The profile picture, when the user has one. */
   avatarUrl?: string;
 }

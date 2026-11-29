@@ -384,6 +384,10 @@ final class RoomBroadcaster implements RoomListener {
                 case RoomEvent.SettingsChanged ignored -> recheckAll = true;
                 case RoomEvent.RestrictionsChanged ignored -> recheckAll = true;
                 case RoomEvent.MemberChanged mc -> recheckUsers.add(mc.userId());
+                case RoomEvent.AccountDeleted ad -> {
+                    recheckUsers.add(ad.userId());
+                    fullAll = true; // "Deleted user" wherever the account was credited
+                }
                 case RoomEvent.AutoplayStopChanged ignored -> fullAll = true; // room.autoplayStopped
                 case RoomEvent.ItemDetailsChanged ignored -> fullAll = true; // entries' item views (title, cover)
                 default -> {

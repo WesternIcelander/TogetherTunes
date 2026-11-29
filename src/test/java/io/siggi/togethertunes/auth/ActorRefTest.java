@@ -46,6 +46,19 @@ class ActorRefTest {
     }
 
     @Test
+    void deletedAccountsHaveOneShape() {
+        JsonObject deleted = json(ActorRef.user("u1", ActorRef.DELETED_NAME));
+        assertEquals(Set.of("kind", "id", "name", "isGuest", "deleted"), deleted.keySet());
+        assertEquals("Deleted user", deleted.get("name").getAsString());
+        assertEquals(true, deleted.get("deleted").getAsBoolean());
+        assertEquals(ActorRef.deletedUser("u1"), ActorRef.fromColumns("u1", "Deleted user", null, null));
+        assertEquals(true, ActorRef.deletedUser("u1").isDeleted());
+        assertEquals(false, ActorRef.user("u1", "Deleted").isDeleted());
+        assertThrows(IllegalArgumentException.class, () -> new ActorRef("user", "u1", "A", false, false));
+        assertThrows(IllegalArgumentException.class, () -> new ActorRef("guest", "g1", "A", true, true));
+    }
+
+    @Test
     void badgeMatchesKind() {
         assertThrows(IllegalArgumentException.class, () -> new ActorRef("user", "u1", "A", true));
         assertThrows(IllegalArgumentException.class, () -> new ActorRef("guest", "g1", "A", false));

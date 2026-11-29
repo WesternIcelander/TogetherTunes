@@ -18,9 +18,10 @@ import java.util.Objects;
  *   <li>{@code GET /api/me} → one of
  *     <ul>
  *       <li>{@code {"kind": "user", "id", "username", "displayName", "roles": [...],
- *           "mustChangePassword", "name", "isGuest": false, "avatarUrl"?, "permissions": [...]}}
+ *           "mustChangePassword", "name", "isGuest": false, "hasPassword", "avatarUrl"?, "permissions": [...]}}
  *           ({@code name} = {@code displayName}; {@code permissions}: the effective ones, with
- *           feature switches applied; {@code avatarUrl} only when the user has a profile picture);</li>
+ *           feature switches applied; {@code avatarUrl} only when the user has a profile picture;
+ *           {@code hasPassword}: whether the account has a local password, which deleting it asks for);</li>
  *       <li>{@code {"kind": "guest", "id", "name", "isGuest": true, "nameChosen", "customNames"}};</li>
  *       <li>{@code {"kind": "anonymous", "guestsEnabled", "customNames"}}.</li>
  *     </ul>
@@ -44,6 +45,13 @@ import java.util.Objects;
  *   <li>{@code PATCH /api/me}: for a guest the same as {@code PATCH /api/me/guest}; for a user
  *       {@code {"displayName"?}} (blank: the username; absent: unchanged) → {@code 200} and the user as in
  *       {@code GET /api/me}; anonymous {@code 401 identity_required}.</li>
+ *   <li>{@code DELETE /api/me} {@code {"password"}} or, for an account without a local password,
+ *       {@code {"username"}} → {@code 204}: deletes the caller's account
+ *       ({@code docs/auth.md#deleting-an-account}, {@link AccountDeleter}; the rooms they own go with
+ *       it), when {@link #accountDeleter} was given. Users only ({@code 401 not_authenticated});
+ *       {@code 403 wrong_password}, {@code 422 confirmation_mismatch}, {@code 429 rate_limited},
+ *       {@code 409 last_admin}. Audited {@value AccountDeleter#AUDIT_DELETED} (actor and target: the
+ *       user).</li>
  *   <li>{@code GET}/{@code PATCH /api/me/settings}: the user's preferences, when
  *       {@link #userSettings} was given ({@link UserSettingsApi}).</li>
  * </ul>
@@ -57,6 +65,10 @@ public final class MeApi {
     private final IdentityTickets tickets;
     private UserSettingsApi userSettings;
     private AvatarsApi avatars;
+    private AccountDeleter accountDeleter;
+
+    record DeleteRequest(String password, String username) {
+    }
 
     record GuestRequest(String name) {
     }
@@ -89,8 +101,16 @@ public final class MeApi {
         this.avatars = Objects.requireNonNull(avatars);
     }
 
+    /** Serves {@code DELETE /api/me} through {@code deleter}; call before {@link #register}. */
+    public void accountDeleter(AccountDeleter deleter) {
+        this.accountDeleter = Objects.requireNonNull(deleter);
+    }
+
     public void register(Router router) {
         router.get("/api/me", this::get);
+        if (accountDeleter != null) {
+            router.delete("/api/me", this::deleteAccount);
+        }
         router.patch("/api/me", this::patch);
         router.post("/api/me/guest", this::createGuest);
         router.patch("/api/me/guest", this::renameGuest);
@@ -118,6 +138,7 @@ public final class MeApi {
             out.putAll(AuthApi.userJson(account));
             out.put("name", account.displayName());
             out.put("isGuest", false);
+            out.put("hasPassword", users.get(user.userId()).hasPassword());
             if (avatars != null) {
                 String url = avatars.avatars().urlOf(user.userId());
                 if (url != null) {
@@ -228,5 +249,19 @@ public final class MeApi {
             return;
         }
         response.json(guestJson(rename(request, actor, body.name())));
+    }
+
+    private void deleteAccount(Request request, Response response) throws Exception {
+        response.header("Cache-Control", "no-store");
+        if (!(ActorResolver.actor(request) instanceof Actor.User user)) {
+            throw new HttpError(401, "not_authenticated", "Log in first");
+        }
+        DeleteRequest body = noBody(request) ? new DeleteRequest(null, null) : request.readJson(DeleteRequest.class);
+        accounts.confirmDeletion(user.userId(), body.password(), body.username(), request.clientIp());
+        accountDeleter.delete(user.userId(), user.userId(), request.clientIp());
+        if (user.via() == Actor.Via.COOKIE) {
+            response.setCookie(Sessions.cookie("", 0, request.isSecure()));
+        }
+        response.empty(204);
     }
 }

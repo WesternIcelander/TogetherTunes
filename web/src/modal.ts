@@ -233,16 +233,25 @@ export interface PromptOptions {
   cancelLabel?: string;
   /** Checks the text on OK: an error keeps the modal open and shows under the field. */
   validate?: (text: string) => string | null | undefined;
+  /** A password field (the text is hidden, the browser may fill in the current password). */
+  password?: boolean;
+  /** A destructive action: the OK button is red. */
+  danger?: boolean;
+  /**
+   * Runs on OK once `validate` passed, with the buttons disabled: a returned message (or a thrown
+   * error's) keeps the modal open and shows under the field, nothing closes it with the text.
+   */
+  action?: (text: string) => Promise<string | null | undefined>;
   signal?: AbortSignal;
 }
 
 /** Asks for a line of text. Resolves with the text, or null when cancelled (Cancel, Escape, an aborted signal). */
 export function promptModal(message: string, o: PromptOptions = {}): Promise<string | null> {
   return showModal<string | null>(null, o.signal, (done) => {
-    const input = h("input", { type: "text", class: "modal-input", value: o.value ?? "", placeholder: o.placeholder,
-      autocomplete: "off" });
+    const input = h("input", { type: o.password === true ? "password" : "text", class: "modal-input",
+      value: o.value ?? "", placeholder: o.placeholder, autocomplete: o.password === true ? "current-password" : "off" });
     const error = h("p", { class: "error modal-error", role: "alert" });
-    const ok = h("button", { type: "submit", text: o.okLabel ?? "OK" });
+    const ok = h("button", { type: "submit", class: o.danger === true ? "danger" : undefined, text: o.okLabel ?? "OK" });
     const cancel = h("button", { type: "button", text: o.cancelLabel ?? "Cancel" });
     cancel.addEventListener("click", () => done(null));
     const form = box("prompt", message, o.title, [input, error], [cancel, ok]);
@@ -251,13 +260,35 @@ export function promptModal(message: string, o: PromptOptions = {}): Promise<str
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
       const problem = checkInput(input.value, o.validate);
-      if (problem !== null) {
-        error.textContent = problem;
+      const fail = (text: string): void => {
+        error.textContent = text;
         input.setAttribute("aria-invalid", "true");
         input.focus();
+      };
+      if (problem !== null) {
+        fail(problem);
         return;
       }
-      done(input.value);
+      const action = o.action;
+      if (action === undefined) {
+        done(input.value);
+        return;
+      }
+      if (ok.disabled) return;
+      ok.disabled = true;
+      cancel.disabled = true;
+      error.textContent = "";
+      const text = input.value;
+      action(text).then((result) => {
+        ok.disabled = false;
+        cancel.disabled = false;
+        if (result === undefined || result === null || result === "") done(text);
+        else fail(result);
+      }, (e: unknown) => {
+        ok.disabled = false;
+        cancel.disabled = false;
+        fail(e instanceof Error ? e.message : String(e));
+      });
     });
     input.addEventListener("focus", () => input.select(), { once: true });
     return { box: form, focus: input };

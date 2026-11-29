@@ -45,6 +45,11 @@ import java.util.Set;
  *   <li>{@code PATCH /api/admin/users/{id}} {@code {"displayName"?, "disabled"?}} → user.
  *       Disabling logs the user out everywhere; {@code 409 cannot_disable_self},
  *       {@code 409 last_admin}.</li>
+ *   <li>{@code DELETE /api/admin/users/{id}} → {@code 204}: deletes the account
+ *       ({@code docs/auth.md#deleting-an-account}, {@link AccountDeleter}; the rooms it owns go with it),
+ *       when {@link #accountDeleter} was given. {@code 404 user_not_found} (also an already deleted
+ *       one), {@code 409 last_admin}; the acting admin may delete themselves. Audited
+ *       {@value AccountDeleter#AUDIT_DELETED}.</li>
  *   <li>{@code POST /api/admin/users/{id}/password} {@code {"password"}} → {@code 204}: sets a
  *       temporary password and logs the user out everywhere (except the acting session).</li>
  *   <li>{@code GET /api/admin/users/{id}/roles} → {@code {"items": [role]}};
@@ -133,6 +138,7 @@ public final class AdminApi {
     private volatile java.util.function.BooleanSupplier purchaseDataRemoval = () -> true;
     private volatile EncodingInfo encodingInfo;
     private volatile java.util.function.Consumer<Router> libraryImportRoutes = router -> { };
+    private volatile AccountDeleter accountDeleter;
 
     /** What {@code GET /api/admin/encoding} reports on. */
     public interface EncodingInfo {
@@ -202,6 +208,11 @@ public final class AdminApi {
         this.libraryImportRoutes = Objects.requireNonNull(register);
     }
 
+    /** Serves {@code DELETE /api/admin/users/{id}} through {@code deleter}; call before {@link #register}. */
+    public void accountDeleter(AccountDeleter deleter) {
+        this.accountDeleter = Objects.requireNonNull(deleter);
+    }
+
     public void register(Router router) {
         var usersPerm = permissions.hook(Permission.ADMIN_USERS);
         var rolesPerm = permissions.hook(Permission.ADMIN_ROLES);
@@ -210,6 +221,9 @@ public final class AdminApi {
         router.post("/api/admin/users", this::createUser, usersPerm);
         router.get("/api/admin/users/{id}", this::getUser, usersPerm);
         router.patch("/api/admin/users/{id}", this::updateUser, usersPerm);
+        if (accountDeleter != null) {
+            router.delete("/api/admin/users/{id}", this::deleteUser, usersPerm);
+        }
         router.post("/api/admin/users/{id}/password", this::setPassword, usersPerm);
         router.get("/api/admin/users/{id}/roles", this::getUserRoles, usersPerm);
         router.put("/api/admin/users/{id}/roles", this::setUserRoles, usersPerm);
@@ -316,6 +330,16 @@ public final class AdminApi {
             accounts.audit(actor.userId(), request.clientIp(), AUDIT_USER_UPDATED, id, details);
         }
         send(response, 200, userJson(user));
+    }
+
+    private void deleteUser(Request request, Response response) throws Exception {
+        Actor.User actor = actor(request);
+        String id = request.pathParam("id");
+        users.get(id); // 404 first
+        requireMayManage(actor, id);
+        accountDeleter.delete(id, actor.userId(), request.clientIp());
+        response.header("Cache-Control", "no-store");
+        response.empty(204);
     }
 
     private void setPassword(Request request, Response response) throws Exception {

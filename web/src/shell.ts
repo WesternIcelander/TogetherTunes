@@ -230,6 +230,13 @@ export class Shell {
 
   /** The room view stopped for good (the socket's reason): a deleted room asks fork or restore. */
   #gone(m: Mounted | undefined, reason: string): void {
+    if (reason === "session_ended") {
+      // The identity ended (the account was disabled or deleted, the session revoked, the guest
+      // deleted): start over at the front page, logged out, as a logout does.
+      rememberPlaying(null);
+      location.assign("/");
+      return;
+    }
     if (reason !== "room_deleted") return;
     if (m === undefined || !canBeAlone(this.#me)) return;
     if (m === this.#kept) {

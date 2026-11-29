@@ -529,6 +529,33 @@ abstract class MigrationContract {
         assertThrows(SQLException.class, () -> exec("SELECT shared_by_user_id FROM library_entries"));
     }
 
+    /** 0044 gives users a {@code deleted_at} (epoch ms): existing users are live ({@code NULL}). */
+    @Test
+    void userDeletedAtStartsEmpty() throws SQLException {
+        List<Migration> files = MigrationRunner.loadClasspath(getClass().getClassLoader(),
+                MigrationRunner.CLASSPATH_ROOT, db.dialect());
+        Migration deleted = files.stream().filter(m -> m.name().contains("user_deleted")).findFirst().orElseThrow();
+        new MigrationRunner(db, files.stream().filter(m -> m.version() < deleted.version()).toList()).migrate();
+        exec("INSERT INTO users (id, username, display_name, created_at) VALUES ('u1', 'u1', 'U1', 1)");
+        new MigrationRunner(db, files).migrate();
+        exec("INSERT INTO users (id, username, display_name, created_at, deleted_at) VALUES ('u2', 'u2', 'U2', 1, 1800000000000)");
+        Map<String, Long> at = new java.util.HashMap<>();
+        db.read(c -> {
+            try (Statement st = c.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT id, deleted_at FROM users")) {
+                while (rs.next()) {
+                    String id = rs.getString(1);
+                    long v = rs.getLong(2);
+                    at.put(id, rs.wasNull() ? null : v);
+                }
+            }
+            return null;
+        });
+        assertTrue(at.containsKey("u1"));
+        assertNull(at.get("u1"));
+        assertEquals(1800000000000L, at.get("u2"));
+    }
+
     /**
      * 0043 gives users a profile picture version ({@code avatar_version}, epoch ms): existing users
      * have none ({@code NULL}), and a version as large as an epoch ms fits.

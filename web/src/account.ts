@@ -13,7 +13,7 @@ import { setUpAvatarSection } from "./avatarui.js";
 import { button, formatTime, h } from "./dom.js";
 import { canRevoke, DEFAULT_EXPIRY_HOURS, EXPIRY_OPTIONS, inviteBody, inviteStatusText, type CreatedInvite,
   type Invite } from "./invites.js";
-import { viewScope } from "./nav.js";
+import { rememberPlaying, viewScope } from "./nav.js";
 import { copyField } from "./outputspanel.js";
 import { DOUBLE_CLICK_OPTIONS, parseTheme, THEME_OPTIONS, WEB_AUDIO_OPTIONS, type Prefs } from "./prefs.js";
 import { prefs } from "./prefsclient.js";
@@ -24,6 +24,8 @@ import {
   providerErrorMessage, providerLinkUrl, type LinkedIdentity, type ProviderButton,
 } from "./providers.js";
 import { mergeableGuest, mergedText, mergeGuest, mergeQuestion } from "./guestmerge.js";
+import { checkOwn, deleteError, deleteOwnText, ownBody } from "./accountdelete.js";
+import { promptModal } from "./modal.js";
 
 /** This view's start (before any await): its signal ends the prefs subscription, and its elements only. */
 const VIEW = viewScope(import.meta.url);
@@ -399,6 +401,35 @@ function setUpInvites(me: MeUser): void {
   element("invite-more").addEventListener("click", () => void loadInvites(false));
 }
 
+// ------------------------------------------------------------------ delete account
+
+/** Settings → Account's Delete account…: a danger modal asking for the password (or the username). */
+function setUpDelete(me: MeUser): void {
+  const hasPassword = me.hasPassword !== false;
+  element<HTMLButtonElement>("account-delete").addEventListener("click", () => {
+    void promptModal(deleteOwnText(hasPassword), {
+      title: "Delete account",
+      okLabel: "Delete account",
+      danger: true,
+      password: hasPassword,
+      placeholder: hasPassword ? "Password" : me.username,
+      validate: (text) => checkOwn(hasPassword, text, me.username),
+      action: async (text) => {
+        try {
+          await api("DELETE", "/api/me", ownBody(hasPassword, text));
+        } catch (e) {
+          return deleteError(e instanceof ApiError ? e.code : undefined, message(e));
+        }
+        // Logged out: start over at the front page, as a logout does.
+        rememberPlaying(null);
+        location.assign("/");
+        return null;
+      },
+      signal: VIEW.signal,
+    });
+  });
+}
+
 // ------------------------------------------------------------------ start
 
 async function start(): Promise<void> {
@@ -414,6 +445,7 @@ async function start(): Promise<void> {
   renderNav(me);
   showProfile(me);
   setUpAvatarSection(element("avatar-section"), me, VIEW.signal);
+  setUpDelete(me);
 
   const profile = element<HTMLFormElement>("profile-form");
   onSubmit(profile, element("profile-error"), async () => {

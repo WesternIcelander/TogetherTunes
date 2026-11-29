@@ -85,7 +85,7 @@ public final class Users {
             throw new IllegalArgumentException("limit must be 1.." + LIST_MAX);
         }
         Dialect d = db.dialect();
-        StringBuilder sql = new StringBuilder(SELECT + " WHERE 1 = 1");
+        StringBuilder sql = new StringBuilder(SELECT + " WHERE u.deleted_at IS NULL");
         List<String> params = new ArrayList<>();
         if (query != null && !query.isBlank()) {
             String pattern = Dialect.containsPattern(query.strip());
@@ -202,6 +202,82 @@ public final class Users {
         });
     }
 
+    // ------------------------------------------------------------- account deletion
+
+    /**
+     * The first step of deleting an account ({@code docs/auth.md#deleting-an-account}): checks it may
+     * go and stops it from acting while the rest is removed. In one transaction: {@code 404
+     * user_not_found} for an unknown or already deleted user, {@code 409 last_admin} when it would
+     * leave no enabled user holding the built-in admin role or {@link Permission#ADMIN_USERS}; then
+     * disables it and deletes all its sessions (logged out everywhere).
+     *
+     * @return the user as it was (its username goes into the audit row)
+     */
+    public UserView beginDelete(String id) throws SQLException {
+        return db.write(c -> {
+            BuiltinRoles.lockAdminRow(c);
+            UserView user = find(c, id);
+            if (isLastEnabledAdmin(c, id) || isLastEnabledHolder(c, id, Permission.ADMIN_USERS)) {
+                throw new HttpError(409, "last_admin", "The last administrator can't be deleted");
+            }
+            try (PreparedStatement ps = c.prepareStatement("UPDATE users SET disabled = 1 WHERE id = ?")) {
+                ps.setString(1, id);
+                ps.executeUpdate();
+            }
+            deleteSessions(c, id, null);
+            return user;
+        });
+    }
+
+    /**
+     * Turns the user row into a tombstone and removes the account's login and role rows, inside the
+     * caller's transaction: username {@code deleted:<id>} (not a valid username, so the old one is
+     * free and nobody can log in by it), display name {@value ActorRef#DELETED_NAME}, no email or
+     * picture, disabled, {@code deleted_at} = {@code now}; its password, linked identities, role
+     * assignments and sessions are deleted, and the invites it made that are still pending are
+     * revoked. The row itself stays, so history keeps pointing at it.
+     */
+    public static void tombstone(Connection c, String id, long now) throws SQLException {
+        for (String sql : new String[] {
+                "DELETE FROM password_credentials WHERE user_id = ?",
+                "DELETE FROM user_identities WHERE user_id = ?",
+                "DELETE FROM user_roles WHERE user_id = ?",
+                "DELETE FROM sessions WHERE user_id = ?",
+                "DELETE FROM user_settings WHERE user_id = ?"}) {
+            try (PreparedStatement ps = c.prepareStatement(sql)) {
+                ps.setString(1, id);
+                ps.executeUpdate();
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement("UPDATE invites SET revoked_at = ? WHERE created_by_user_id = ?"
+                + " AND used_by_user_id IS NULL AND used_at IS NULL AND revoked_at IS NULL")) {
+            ps.setLong(1, now);
+            ps.setString(2, id);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement("UPDATE users SET username = ?, display_name = ?, email = NULL,"
+                + " avatar_version = NULL, disabled = 1, deleted_at = ? WHERE id = ?")) {
+            ps.setString(1, "deleted:" + id);
+            ps.setString(2, ActorRef.DELETED_NAME);
+            ps.setLong(3, now);
+            ps.setString(4, id);
+            ps.executeUpdate();
+        }
+    }
+
+    /** Whether the user exists and isn't deleted (disabled ones too). */
+    public static boolean exists(Connection c, String id) throws SQLException {
+        if (id == null) {
+            return false;
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM users WHERE id = ? AND deleted_at IS NULL")) {
+            ps.setString(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
     // ------------------------------------------------------------- internals
 
     private static final String SELECT = "SELECT u.id, u.username, u.display_name, u.email, u.created_at, u.disabled,"
@@ -216,7 +292,7 @@ public final class Users {
 
     private static UserView find(Connection c, String id) throws SQLException {
         if (id != null) {
-            try (PreparedStatement ps = c.prepareStatement(SELECT + " WHERE u.id = ?")) {
+            try (PreparedStatement ps = c.prepareStatement(SELECT + " WHERE u.id = ? AND u.deleted_at IS NULL")) {
                 ps.setString(1, id);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
@@ -290,6 +366,29 @@ public final class Users {
             }
             return holds && !other;
         }
+    }
+
+    /** Whether {@code userId} holds {@code permission} (enabled) and no other enabled user does. */
+    private static boolean isLastEnabledHolder(Connection c, String userId, Permission permission) throws SQLException {
+        if (!Permissions.held(c, userId).contains(permission)) {
+            return false;
+        }
+        List<String> others = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT DISTINCT ur.user_id FROM user_roles ur"
+                + " JOIN users u ON u.id = ur.user_id WHERE u.disabled = 0 AND u.id <> ?")) {
+            ps.setString(1, userId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    others.add(rs.getString(1));
+                }
+            }
+        }
+        for (String other : others) {
+            if (Permissions.held(c, other).contains(permission)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Deletes the user's sessions except {@code keepSessionId}; how many. */

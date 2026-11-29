@@ -16,10 +16,22 @@ import java.util.Objects;
  * @param id      the user's or guest's id
  * @param name    a user's display name, or a guest's name
  * @param isGuest {@code true} exactly when {@code kind} is {@value #GUEST}
+ * @param deleted {@code true} for a deleted account ({@code docs/auth.md#deleting-an-account}), else
+ *                {@code null} (left out of the JSON). A deleted account is always shown as
+ *                {@code {"kind": "user", "id", "name": "Deleted user", "isGuest": false, "deleted": true}}:
+ *                its row keeps the display name {@value #DELETED_NAME} (which no live account may
+ *                take, {@link Accounts#validDisplayName}), so every builder that reads
+ *                {@code users.display_name} gets this shape through {@link #user}.
  */
-public record ActorRef(String kind, String id, String name, boolean isGuest) {
+public record ActorRef(String kind, String id, String name, boolean isGuest, Boolean deleted) {
     public static final String USER = "user";
     public static final String GUEST = "guest";
+    /** The name a deleted account is shown by (and its {@code users.display_name}). */
+    public static final String DELETED_NAME = "Deleted user";
+
+    public ActorRef(String kind, String id, String name, boolean isGuest) {
+        this(kind, id, name, isGuest, null);
+    }
 
     public ActorRef {
         Objects.requireNonNull(kind);
@@ -31,11 +43,27 @@ public record ActorRef(String kind, String id, String name, boolean isGuest) {
         if (isGuest != kind.equals(GUEST)) {
             throw new IllegalArgumentException("isGuest must match kind");
         }
+        if (deleted != null && (!deleted || isGuest)) {
+            throw new IllegalArgumentException("deleted is true for a deleted user, else null");
+        }
     }
 
-    /** A user, shown by display name. */
+    /** A user, shown by display name; a deleted account ({@value #DELETED_NAME}) as {@link #deletedUser}. */
     public static ActorRef user(String id, String displayName) {
-        return new ActorRef(USER, id, displayName, false);
+        if (DELETED_NAME.equals(displayName)) {
+            return deletedUser(id);
+        }
+        return new ActorRef(USER, id, displayName, false, null);
+    }
+
+    /** A deleted account: no name but {@value #DELETED_NAME}, {@code deleted: true}. */
+    public static ActorRef deletedUser(String id) {
+        return new ActorRef(USER, id, DELETED_NAME, false, true);
+    }
+
+    /** Whether this is a deleted account. */
+    public boolean isDeleted() {
+        return Boolean.TRUE.equals(deleted);
     }
 
     /** A guest, shown by its name and the guest badge. */
