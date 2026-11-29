@@ -244,6 +244,16 @@ As built (2026-11-14): the provisional UI's leftovers are gone.
 
 - Every page URL serves the same document, **except `/test/`**, which keeps its own pages. (Built: see [Single-page app](#single-page-app).)
 
+## Modal dialogs
+
+Added 2026-11-29 (Siggi: "Implement them as a modal window similar to how dialog would work."). The web UI never calls the browser's `alert()`, `confirm()` or `prompt()` (`ModalJsTest` keeps them out); it asks and tells through one shared module, `web/src/modal.ts` (`confirmModal`, `promptModal`, `alertModal`, and `copyModal` for the copy-link fallback), with the rules in the DOM-free `modalcore.ts`:
+
+- **Looks:** a box in the classify prompt's style (white, dark grey in dark mode, following the Appearance preference) centred over a dimmed full-window backdrop above everything else (header, sidebars, player bar, mobile tabs, the Now Playing View; `--z-dialog`). The message, then the field for a prompt (its error under it), then the buttons on one row at the right: **Cancel** and the OK button, which names the action for destructive ones (**Delete**, **Remove**, **Ban**, **Leave**, **Hand over**, …, in red). On very narrow windows the buttons stack. The box fits a 320 px phone and scrolls inside itself when the window is short (an on-screen keyboard).
+- **Keys and focus,** like a modal `<dialog>` (built without `<dialog>` or `inert` for the Safari 15.0 baseline): the focus moves into the box (a prompt's field with its text selected; OK, but Cancel for a destructive confirm), Tab and Shift+Tab stay inside it, Escape cancels, Enter submits (the prompt; the focused button), a click on the backdrop does nothing, the page behind is `aria-hidden` and doesn't scroll, and the focus goes back to where it was when the modal closes.
+- **One at a time:** a modal asked for while one is open waits for it. A modal opened by a view closes as cancelled when the view goes away. The modal never touches the player: media keep playing.
+- **Copy link** where the clipboard can't be written: the link in a read-only, selected field with **Copy** and **Close**.
+- The hand-made dialogs (classify prompt, Add from link, episodes form, Find a music video, guest merge, Leave the room, the guest name box) keep their own boxes; the classify prompt and Add from link use the same backdrop, focus and key handling (`holdModal`).
+
 ## Not designed yet
 
 Until Siggi draws them (2026-11-14), screens without a drawing **follow the existing design**: same header, sidebars, lists, ⋯ menus and dialogs as the drawn screens, and the mobile rules above. Missing so far: room settings, item page, search results, Movies, Shows, Videos, Uncategorized Items, the classify dialog, login/signup/setup and the guest name prompt, account and user settings, New Room, the song ⋯ menu, admin pages, loading/failed/empty states, colours and theme.
