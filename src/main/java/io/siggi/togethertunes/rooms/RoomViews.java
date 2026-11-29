@@ -454,10 +454,12 @@ final class RoomViews {
     /**
      * The presence with the people in the room: the counts plus {@code people: [{actor, mode}]}
      * ({@code mode} {@code listen} or {@code remote}), identified people only, in the order they
-     * came; someone whose name can't be found (deleted meanwhile) is left out. Actors only, never
-     * an IP address.
+     * came; someone whose name can't be found (deleted meanwhile) is left out. A user with a profile
+     * picture has {@code avatarUrl} in their actor ({@code avatars}: actor key → URL). Actors only,
+     * never an IP address.
      */
-    static JsonObject presence(RoomPresence.Counts c, List<RoomPresence.Person> people, Map<String, ActorRef> actors) {
+    static JsonObject presence(RoomPresence.Counts c, List<RoomPresence.Person> people, Map<String, ActorRef> actors,
+                               Map<String, String> avatars) {
         JsonObject o = presence(c);
         JsonArray list = new JsonArray();
         for (RoomPresence.Person p : people) {
@@ -466,7 +468,12 @@ final class RoomViews {
                 continue;
             }
             JsonObject row = new JsonObject();
-            row.add("actor", actor(a));
+            JsonObject actor = actor(a);
+            String avatar = avatars.get(p.actorKey());
+            if (avatar != null) {
+                actor.addProperty("avatarUrl", avatar);
+            }
+            row.add("actor", actor);
             row.addProperty("mode", p.listening() ? "listen" : "remote");
             list.add(row);
         }
@@ -493,6 +500,24 @@ final class RoomViews {
             names(c, "users", userIds, (id, name) -> actors.put("u:" + id, ActorRef.user(id, name)));
             names(c, "guests", guestIds, (id, name) -> actors.put("g:" + id, ActorRef.guest(id, name)));
             return actors;
+        });
+    }
+
+    /** The profile picture URLs of the users among these actor keys, by actor key ({@code u:<id>}). */
+    Map<String, String> avatars(Collection<String> actorKeys) throws SQLException {
+        Set<String> userIds = new LinkedHashSet<>();
+        for (String key : actorKeys) {
+            if (key.startsWith("u:")) {
+                userIds.add(key.substring(2));
+            }
+        }
+        if (userIds.isEmpty()) {
+            return Map.of();
+        }
+        return db.read(c -> {
+            Map<String, String> out = new HashMap<>();
+            io.siggi.togethertunes.auth.Avatars.urls(c, userIds).forEach((id, url) -> out.put("u:" + id, url));
+            return out;
         });
     }
 

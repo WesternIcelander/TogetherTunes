@@ -2,6 +2,7 @@ package io.siggi.togethertunes.db;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -526,6 +527,36 @@ abstract class MigrationContract {
         assertEquals(Map.of("guests.canVote", "false"), settings);
         assertFalse(tableExists("shares"));
         assertThrows(SQLException.class, () -> exec("SELECT shared_by_user_id FROM library_entries"));
+    }
+
+    /**
+     * 0043 gives users a profile picture version ({@code avatar_version}, epoch ms): existing users
+     * have none ({@code NULL}), and a version as large as an epoch ms fits.
+     */
+    @Test
+    void userAvatarVersionStartsEmpty() throws SQLException {
+        List<Migration> files = MigrationRunner.loadClasspath(getClass().getClassLoader(),
+                MigrationRunner.CLASSPATH_ROOT, db.dialect());
+        Migration avatars = files.stream().filter(m -> m.name().contains("user_avatars")).findFirst().orElseThrow();
+        new MigrationRunner(db, files.stream().filter(m -> m.version() < avatars.version()).toList()).migrate();
+        exec("INSERT INTO users (id, username, display_name, created_at) VALUES ('u1', 'u1', 'U1', 1), ('u2', 'u2', 'U2', 1)");
+        new MigrationRunner(db, files).migrate();
+        exec("UPDATE users SET avatar_version = 1800000000000 WHERE id = 'u2'");
+        Map<String, Long> versions = new java.util.HashMap<>();
+        db.read(c -> {
+            try (Statement st = c.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT id, avatar_version FROM users")) {
+                while (rs.next()) {
+                    String id = rs.getString(1);
+                    long v = rs.getLong(2);
+                    versions.put(id, rs.wasNull() ? null : v);
+                }
+            }
+            return null;
+        });
+        assertTrue(versions.containsKey("u1"));
+        assertNull(versions.get("u1"));
+        assertEquals(1800000000000L, versions.get("u2"));
     }
 
     /**

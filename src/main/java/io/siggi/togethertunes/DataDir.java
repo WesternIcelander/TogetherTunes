@@ -18,6 +18,7 @@ import java.util.List;
  *   rooms/   one directory per room
  *   tmp/     in-progress uploads and ingest scratch
  *   fonts/   downloaded and uploaded card fonts (made by the font library when it starts)
+ *   avatars/ users' profile pictures, &lt;userId&gt;.jpg (made on the first picture)
  * </pre>
  *
  * <p>{@link #create} makes all of them on startup (existing ones are kept as they are) and checks
@@ -71,6 +72,11 @@ public record DataDir(Path root, Path db, Path media, Path cards, Path rooms, Pa
     /** {@code <data>/fonts}: downloaded script fonts and their licences, uploads in {@code uploads/}. */
     public Path fonts() {
         return root.resolve("fonts");
+    }
+
+    /** {@code <data>/avatars}: users' profile pictures ({@code <userId>.jpg}; made on the first one). */
+    public Path avatars() {
+        return root.resolve("avatars");
     }
 
     /**

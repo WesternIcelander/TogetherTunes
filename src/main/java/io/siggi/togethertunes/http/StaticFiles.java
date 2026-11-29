@@ -69,10 +69,10 @@ public final class StaticFiles implements Handler, AutoCloseable {
     /**
      * First path segments that are never the app (their own routes, the test pages and the static
      * files): {@code /api/}, {@code /media/}, {@code /live/}, {@code /auth/}, {@code /r/},
-     * {@code /ws}, {@code /test/}, {@code /js/}, {@code /css/}. Same list as {@code SERVER_PREFIXES}
+     * {@code /ws}, {@code /test/}, {@code /js/}, {@code /css/}, {@code /avatars/}. Same list as {@code SERVER_PREFIXES}
      * in {@code web/src/router.ts}.
      */
-    public static final Set<String> SERVER_PREFIXES = Set.of("api", "media", "live", "auth", "r", "ws", "test", "js", "css");
+    public static final Set<String> SERVER_PREFIXES = Set.of("api", "media", "live", "auth", "r", "ws", "test", "js", "css", "avatars");
     private static final String CACHE_CONTROL = "no-cache";
 
     private static final Map<String, String> TYPES = Map.ofEntries(

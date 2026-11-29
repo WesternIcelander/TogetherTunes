@@ -87,6 +87,21 @@ public final class PresenceOps {
         return removed;
     }
 
+    /**
+     * Someone's look changed (a new or removed profile picture): when {@code actorKey} is among the
+     * people present, the presence is sent again (a {@link RoomEvent.PresenceChanged}). Whether it was.
+     */
+    public static boolean actorChanged(RoomTx tx, String actorKey) {
+        RoomPresence p = tx.state().presence();
+        for (RoomPresence.Person person : p.people()) {
+            if (person.actorKey().equals(actorKey)) {
+                tx.event(new RoomEvent.PresenceChanged(p.counts()));
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** The counts and people before a change. */
     private record Before(RoomPresence.Counts counts, List<RoomPresence.Person> people) {
         Before(RoomPresence p) {

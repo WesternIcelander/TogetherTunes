@@ -114,7 +114,7 @@ test("every view has a template, and every view but Not found a module", () => {
   }
   // Login no longer leaves a playing room: no view is special (docs/ui.md#single-page-app).
   for (const info of Object.values(R.VIEWS)) assert.equal(info.identity, undefined);
-  assert.deepEqual(R.SERVER_PREFIXES, ["api", "media", "live", "auth", "r", "ws", "test", "js", "css"]);
+  assert.deepEqual(R.SERVER_PREFIXES, ["api", "media", "live", "auth", "r", "ws", "test", "js", "css", "avatars"]);
 });
 
 test("without a playing room, every view is shown in place", () => {

@@ -6,6 +6,8 @@ export interface ActorRef {
   id: string;
   name: string;
   isGuest: boolean;
+  /** The profile picture (users who have one; sent in a room's people list). */
+  avatarUrl?: string;
 }
 
 /**

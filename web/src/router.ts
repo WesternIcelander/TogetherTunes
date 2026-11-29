@@ -63,7 +63,7 @@ export const VIEWS: Readonly<Record<ViewName, ViewInfo>> = {
  * First path segments the server answers itself (API, media, streams, OIDC, short links, the
  * WebSocket, test pages, static files): never a view, and never sent index.html.
  */
-export const SERVER_PREFIXES: readonly string[] = ["api", "media", "live", "auth", "r", "ws", "test", "js", "css"];
+export const SERVER_PREFIXES: readonly string[] = ["api", "media", "live", "auth", "r", "ws", "test", "js", "css", "avatars"];
 
 /** Fixed paths → view and canonical path. Without the trailing slash and the old `.html` names too. */
 const FIXED: Record<string, [ViewName, string]> = {

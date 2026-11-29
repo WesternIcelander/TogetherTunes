@@ -496,7 +496,7 @@ class DtoIpLeakTest {
             Map.entry("io.siggi.togethertunes.rooms.RoomPresence$Counts", "three counts; the WebSocket layer sends"
                     + " them as presence"),
             Map.entry("io.siggi.togethertunes.rooms.RoomPresence$Person", "actor key and listen flag; the WebSocket"
-                    + " layer sends the actor (RoomViews.presence: kind, id, name, isGuest) and the mode, never an IP"),
+                    + " layer sends the actor (RoomViews.presence: kind, id, name, isGuest, a user's avatarUrl) and the mode, never an IP"),
             Map.entry("io.siggi.togethertunes.rooms.PresenceOps$Before", "presence counts and people before a change,"
                     + " compared to decide on a presence event; never serialised"),
             Map.entry("io.siggi.togethertunes.rooms.RoomPresence$Connection", "connection id -> actor key and mode,"
@@ -627,7 +627,8 @@ class DtoIpLeakTest {
                 invitingAuth(new AuthApi(accounts, sessions, settings, config.secureCookies(), limits),
                         permissions, config),
                 new SessionsApi(sessions, accounts, config.secureCookies()),
-                withUserSettings(new MeApi(accounts, users, permissions, guests, settings, new IdentityTickets())),
+                withUserSettings(new MeApi(accounts, users, permissions, guests, settings, new IdentityTickets()), accounts,
+                        permissions),
                 TestUploads.withLibraryImport(new AdminApi(database, accounts, users, roles, permissions, settings),
                         database, dir, config, permissions, List.of(dir.resolve("import-source")), clock),
                 TestUploads.providersApi(database, config, settings, accounts),
@@ -1053,9 +1054,12 @@ class DtoIpLeakTest {
                 controlHits.toString());
     }
 
-    private MeApi withUserSettings(MeApi me) {
+    private MeApi withUserSettings(MeApi me, Accounts accounts, Permissions permissions) {
         me.userSettings(new io.siggi.togethertunes.auth.UserSettingsApi(
                 new io.siggi.togethertunes.auth.UserSettings(database, clock)));
+        me.avatars(new io.siggi.togethertunes.auth.AvatarsApi(new io.siggi.togethertunes.auth.Avatars(database,
+                dir.resolve("data").resolve("avatars"), dir.resolve("data").resolve("tmp"),
+                new Tools(TestUploads.onPath("ffmpeg"), null), clock), accounts, permissions));
         return me;
     }
 
@@ -1071,7 +1075,7 @@ class DtoIpLeakTest {
                 "/test/ws-echo/closes?tag=dto-leak", "/api/setup", "/api/me", "/api/me/sessions", "/api/me/identities",
                 "/api/me/merge-guest", "/api/me/play-session", "/api/me/history", "/api/me/settings", "/api/invites",
                 "/api/admin/users", "/api/admin/users?q=ali", "/api/admin/users/" + f.aliceId,
-                "/api/admin/users/" + f.aliceId + "/roles", "/api/admin/roles", "/api/admin/roles/" + f.roleId,
+                "/api/admin/users/" + f.aliceId + "/roles", "/avatars/" + f.aliceId + ".jpg", "/api/admin/roles", "/api/admin/roles/" + f.roleId,
                 "/api/admin/roles/" + f.roleId + "/permissions", "/api/admin/settings", "/api/admin/storage", "/api/auth/providers",
                 "/api/admin/providers", "/api/admin/providers/" + f.providerId(), "/api/admin/encoding", "/api/admin/guests",
                 "/api/admin/audit", "/api/admin/audit?action=auth.login_failed", "/api/admin/ip/sessions/" + f.aliceId,
@@ -1506,6 +1510,16 @@ class DtoIpLeakTest {
                 .get("id").getAsString();
         expect(204, alice, "DELETE", "/api/rooms/" + doomedRoom, null);
 
+        // Profile pictures (ffmpeg re-encodes them): the admin sets one and removes it, alice keeps hers
+        // (the sweep loads it), an admin removal where there is none.
+        java.io.ByteArrayOutputStream avatarPng = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(48, 48,
+                java.awt.image.BufferedImage.TYPE_INT_ARGB), "png", avatarPng);
+        String avatarBody = new String(avatarPng.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1);
+        expect(200, admin, "PUT", "/api/me/avatar", avatarBody, Map.of("Content-Type", "image/png"));
+        expect(204, admin, "DELETE", "/api/me/avatar", null);
+        expect(200, alice, "PUT", "/api/me/avatar", avatarBody, Map.of("Content-Type", "image/png"));
+        expect(204, admin, "DELETE", "/api/admin/users/" + adminId + "/avatar", null);
         return new Fixture(admin, alice, aliceBearer, help, cookieGuest, adminId, aliceId, roleId, uploadId, itemId,
                 playlistId, roomSlug, cookieGuestId, providerId);
     }

@@ -18,9 +18,9 @@ import java.util.Objects;
  *   <li>{@code GET /api/me} → one of
  *     <ul>
  *       <li>{@code {"kind": "user", "id", "username", "displayName", "roles": [...],
- *           "mustChangePassword", "name", "isGuest": false, "permissions": [...]}}
+ *           "mustChangePassword", "name", "isGuest": false, "avatarUrl"?, "permissions": [...]}}
  *           ({@code name} = {@code displayName}; {@code permissions}: the effective ones, with
- *           feature switches applied);</li>
+ *           feature switches applied; {@code avatarUrl} only when the user has a profile picture);</li>
  *       <li>{@code {"kind": "guest", "id", "name", "isGuest": true, "nameChosen", "customNames"}};</li>
  *       <li>{@code {"kind": "anonymous", "guestsEnabled", "customNames"}}.</li>
  *     </ul>
@@ -56,6 +56,7 @@ public final class MeApi {
     private final Settings settings;
     private final IdentityTickets tickets;
     private UserSettingsApi userSettings;
+    private AvatarsApi avatars;
 
     record GuestRequest(String name) {
     }
@@ -79,6 +80,15 @@ public final class MeApi {
         this.userSettings = Objects.requireNonNull(userSettings);
     }
 
+    /**
+     * Also serves the profile pictures ({@link AvatarsApi}: {@code /api/me/avatar}, the admin's removal,
+     * {@code /avatars/...}), and {@code GET /api/me} gives a user's {@code avatarUrl}; call before
+     * {@link #register}.
+     */
+    public void avatars(AvatarsApi avatars) {
+        this.avatars = Objects.requireNonNull(avatars);
+    }
+
     public void register(Router router) {
         router.get("/api/me", this::get);
         router.patch("/api/me", this::patch);
@@ -86,6 +96,9 @@ public final class MeApi {
         router.patch("/api/me/guest", this::renameGuest);
         if (userSettings != null) {
             userSettings.register(router);
+        }
+        if (avatars != null) {
+            avatars.register(router);
         }
     }
 
@@ -105,6 +118,12 @@ public final class MeApi {
             out.putAll(AuthApi.userJson(account));
             out.put("name", account.displayName());
             out.put("isGuest", false);
+            if (avatars != null) {
+                String url = avatars.avatars().urlOf(user.userId());
+                if (url != null) {
+                    out.put("avatarUrl", url);
+                }
+            }
             List<String> held = new ArrayList<>();
             for (Permission p : permissions.effective(user)) {
                 held.add(p.wireName());

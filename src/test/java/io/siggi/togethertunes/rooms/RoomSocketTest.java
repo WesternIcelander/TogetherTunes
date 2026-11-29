@@ -643,6 +643,43 @@ class RoomSocketTest {
         assertEquals("cards", timeline.getAsJsonObject("current").get("overlay").getAsString());
     }
 
+    /**
+     * Profile pictures in the people list (docs/ui.md#profile-pictures): a user with one has
+     * {@code avatarUrl} in their actor; a change is sent at once to the rooms where they are present.
+     */
+    @Test
+    void peopleCarryProfilePicturesAndAChangeIsSentAtOnce() throws Exception {
+        String roomId = room("party", "public", "owner");
+        Client owner = connect(alice, null);
+        owner.next("identity");
+        owner.ok("{\"type\":\"join\",\"room\":\"party\",\"mode\":\"listen\"}");
+        owner.await("state");
+        Client listener = connect(bob, null);
+        listener.next("identity");
+        listener.ok("{\"type\":\"join\",\"room\":\"" + roomId + "\",\"mode\":\"remote\"}");
+        listener.await("state");
+        JsonArray people = owner.await(m -> m.get("type").getAsString().equals("presence")
+                && m.getAsJsonObject("presence").getAsJsonArray("people").size() == 2)
+                .getAsJsonObject("presence").getAsJsonArray("people");
+        owner.pending.clear();
+        assertFalse(people.get(1).getAsJsonObject().getAsJsonObject("actor").has("avatarUrl"), people.toString());
+
+        sql("UPDATE users SET avatar_version = 1234 WHERE id = ?", bobId);
+        wiring.registry().actorChanged("u:" + bobId);
+        JsonObject presence = owner.await("presence");
+        people = presence.getAsJsonObject("presence").getAsJsonArray("people");
+        assertEquals("/avatars/" + bobId + ".jpg?v=1234",
+                people.get(1).getAsJsonObject().getAsJsonObject("actor").get("avatarUrl").getAsString());
+        assertFalse(people.get(0).getAsJsonObject().getAsJsonObject("actor").has("avatarUrl"), "alice has none");
+        listener.pending.clear();
+
+        // someone who isn't there: nothing is sent; the next change is the mode switch
+        wiring.registry().actorChanged("u:nobody");
+        listener.ok("{\"type\":\"mode\",\"mode\":\"listen\"}");
+        presence = owner.next("presence");
+        assertEquals(2, presence.getAsJsonObject("presence").get("listening").getAsInt());
+    }
+
     @Test
     void joinSendsTheStateThenEveryChangeWithTheNextVersion() throws Exception {
         String roomId = room("party", "public", "owner");
@@ -745,7 +782,8 @@ class RoomSocketTest {
         assertEquals("listen", people.get(0).getAsJsonObject().get("mode").getAsString());
         assertEquals("user", people.get(0).getAsJsonObject().getAsJsonObject("actor").get("kind").getAsString());
         assertEquals("remote", people.get(1).getAsJsonObject().get("mode").getAsString());
-        assertEquals(4, people.get(1).getAsJsonObject().getAsJsonObject("actor").size(), "kind, id, name, isGuest only");
+        assertEquals(4, people.get(1).getAsJsonObject().getAsJsonObject("actor").size(),
+                "kind, id, name, isGuest only (no profile picture)");
         listener.ok("{\"type\":\"mode\",\"mode\":\"listen\"}");
         presence = owner.await("presence");
         assertEquals(v + 1, version(presence));

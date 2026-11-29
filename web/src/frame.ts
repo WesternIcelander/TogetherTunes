@@ -27,6 +27,7 @@ import { openAddLink, openAddLinkTo } from "./addlink.js";
 import { historyPlace, historyRoomPath, leaveKind, recentsFromHistory, type PlayHistoryRow } from "./alone.js";
 import { api } from "./api.js";
 import { actorLabel } from "./actor.js";
+import { AVATAR_CHANGED, avatarElement, avatarPlaceholder } from "./avatar.js";
 import { withClassification } from "./classifyprompt.js";
 import { draggable, dropZone } from "./dnd.js";
 import { draggedKeys, libraryAccepts, libraryTargetOf, moveIsNoop, playlistDrop, playlistOrderBody, queueDrop,
@@ -258,15 +259,33 @@ export class Frame {
       : { pane: this.#pane, view: "notFound" };
   }
 
+  /** The Account tab's icon: the user's profile picture, or the placeholder (avatar.ts). */
+  #accountTabIcon(): HTMLElement {
+    const me = this.#me;
+    return me?.kind === "user" ? avatarElement({ kind: "user", id: me.id, avatarUrl: me.avatarUrl }, "m-tab-icon")
+      : avatarPlaceholder("user", "m-tab-icon");
+  }
+
+  #drawAccountTab(): void {
+    const old = document.querySelector("#m-tabs [data-m-tab=\"account\"] .m-tab-icon");
+    if (old !== null) old.replaceWith(this.#accountTabIcon());
+  }
+
   #wireMobile(): void {
     const tabs = byId("m-tabs");
     for (const t of MOBILE_TABS) {
       const b = h("button", { type: "button", "data-m-tab": t.tab },
-        h("span", { class: "m-tab-icon", "aria-hidden": "true", text: TAB_ICONS[t.tab] }),
+        t.tab === "account" ? this.#accountTabIcon()
+          : h("span", { class: "m-tab-icon", "aria-hidden": "true", text: TAB_ICONS[t.tab] }),
         h("span", { class: "m-tab-label", text: t.label }));
       b.addEventListener("click", () => this.#tapTab(t.tab));
       tabs.append(b);
     }
+    // A picture changed in this page: the tab and the people list (its own row) show it at once.
+    window.addEventListener(AVATAR_CHANGED, () => {
+      this.#drawAccountTab();
+      this.update();
+    });
     byId("m-back").addEventListener("click", () => {
       const back = mobileBack(this.#placeNow());
       if (back === undefined) return;
@@ -537,6 +556,7 @@ export class Frame {
       return;
     }
     const user = this.#me.kind === "user";
+    this.#drawAccountTab();
     // The user's preferences (debug mode, Web Audio, double-click): another user's are forgotten.
     const now = this.#me;
     if (now.kind !== "user" || before?.kind !== "user" || before.id !== now.id) prefs.reset();
@@ -1450,7 +1470,7 @@ export class Frame {
     const viewer = this.#personViewer(room, s);
     for (const p of s.presence.people ?? []) {
       const li = h("li", { class: "person", "data-actor": p.actor.kind + ":" + p.actor.id },
-        h("span", { class: "person-icon", "aria-hidden": "true", text: "👤" }),
+        avatarElement(p.actor, "person-icon"),
         h("div", { class: "grow" }, actorLabel(p.actor), h("div", { class: "muted small", text: personModeText(p) })));
       // ⋯ when the menu can have anything (the target's room role is looked up when it opens).
       if (personActions(viewer, p, "member").length > 0 || personActions(viewer, p, "moderator").length > 0) {

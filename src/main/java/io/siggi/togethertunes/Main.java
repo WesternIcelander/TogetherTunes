@@ -342,6 +342,10 @@ public final class Main {
         MeApi me = new MeApi(accounts, users, permissions, guests, settings, identityTickets);
         // The user's own preferences (GET/PATCH /api/me/settings).
         me.userSettings(new UserSettingsApi(new UserSettings(database)));
+        // Profile pictures (PUT/DELETE /api/me/avatar, /avatars/{id}.jpg); rooms are told below.
+        io.siggi.togethertunes.auth.Avatars avatars = new io.siggi.togethertunes.auth.Avatars(database,
+                dataDir.avatars(), dataDir.tmp(), Tools.from(config), Clock.systemUTC());
+        me.avatars(new io.siggi.togethertunes.auth.AvatarsApi(avatars, accounts, permissions));
         AdminActivityApi activity = AdminActivityApi.create(database, guests, permissions, Clock.systemUTC());
         Uploads uploads = uploads(config, dataDir, database, ingest, settings, outputAssets);
         // Adding a quick-encoded item to a library queues its quality re-encode.
@@ -416,6 +420,8 @@ public final class Main {
         // and running program outputs restart on it (docs/library-and-ingest.md#changing-the-encoding-at-runtime).
         outputAssets.addListener(encodingChanged(presets, ingest, programOutputs, System.out, System.err));
         RoomRegistry roomRegistry = new RoomRegistry(database, Clock.systemUTC(), programOutputs);
+        // A new or removed profile picture: the rooms where that user is present send their people again.
+        avatars.onChange(userId -> roomRegistry.actorChanged("u:" + userId));
         // One notion of "playable" for rooms and packager: a ready item whose files the program output
         // can't use (older encoding, unreadable index) is skipped like one still processing
         // (docs/rooms.md#room-state). An encoding switch makes every room look again.

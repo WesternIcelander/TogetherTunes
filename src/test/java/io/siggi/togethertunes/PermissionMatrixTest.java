@@ -194,6 +194,11 @@ class PermissionMatrixTest {
             row("GET /api/me/settings", c -> Call.get("/api/me/settings"), 401, 401, 200, 200),
             row("PATCH /api/me/settings", c -> Call.patch("/api/me/settings", "{\"doubleClickAlone\":\"queue\"}"),
                     401, 401, 200, 200),
+            // Profile pictures (AvatarsApi): users only; "hello" isn't a PNG. Anyone may load a picture
+            // (none set here: 404).
+            row("PUT /api/me/avatar", c -> Call.put("/api/me/avatar", "hello"), 401, 401, 422, 422),
+            row("DELETE /api/me/avatar", c -> Call.delete("/api/me/avatar"), 401, 401, 204, 204),
+            row("GET /avatars/{file}", c -> Call.get("/avatars/" + c.targetUserId() + ".jpg"), 404, 404, 404, 404),
             row("GET /api/me/identities", c -> Call.get("/api/me/identities"), 401, 401, 200, 200),
             row("DELETE /api/me/identities/{id}", c -> Call.delete("/api/me/identities/" + c.spareIdentityId()),
                     401, 401, 204, 204),
@@ -215,6 +220,8 @@ class PermissionMatrixTest {
                     "{\"displayName\":\"Renamed\"}"), 200),
             admin("POST /api/admin/users/{id}/password", c -> Call.post("/api/admin/users/" + c.targetUserId()
                     + "/password", "{\"password\":\"temporary-password\"}"), 204),
+            admin("DELETE /api/admin/users/{id}/avatar", c -> Call.delete("/api/admin/users/" + c.targetUserId()
+                    + "/avatar"), 204),
             admin("GET /api/admin/users/{id}/roles", c -> Call.get("/api/admin/users/" + c.targetUserId() + "/roles"), 200),
             admin("PUT /api/admin/users/{id}/roles", c -> Call.put("/api/admin/users/" + c.targetUserId() + "/roles",
                     "{\"roleIds\":[\"" + c.targetRoleId() + "\"]}"), 200),
@@ -536,7 +543,8 @@ class PermissionMatrixTest {
                 invitingAuth(new AuthApi(accounts, sessions, settings, config.secureCookies(), limits),
                         permissions, config),
                 new SessionsApi(sessions, accounts, config.secureCookies()),
-                withUserSettings(new MeApi(accounts, users, permissions, guests, settings, new IdentityTickets())),
+                withUserSettings(new MeApi(accounts, users, permissions, guests, settings, new IdentityTickets()), accounts,
+                        permissions),
                 TestUploads.withLibraryImport(new AdminApi(database, accounts, users, new Roles(database), permissions,
                         settings), database, dir, config, permissions, List.of(importSource()), clock),
                 TestUploads.providersApi(database, config, settings, accounts),
@@ -579,8 +587,12 @@ class PermissionMatrixTest {
         return export;
     }
 
-    private MeApi withUserSettings(MeApi me) {
+    private MeApi withUserSettings(MeApi me, Accounts accounts, Permissions permissions) {
         me.userSettings(new UserSettingsApi(new UserSettings(database, clock)));
+        me.avatars(new io.siggi.togethertunes.auth.AvatarsApi(new io.siggi.togethertunes.auth.Avatars(database,
+                dir.resolve("data").resolve("avatars"), dir.resolve("data").resolve("tmp"),
+                new io.siggi.togethertunes.ingest.Tools(TestUploads.onPath("ffmpeg"), null), clock),
+                accounts, permissions));
         return me;
     }
 

@@ -398,6 +398,32 @@ public final class RoomRegistry implements AutoCloseable, ItemStatusListener {
         return n;
     }
 
+    /**
+     * How a person looks changed (a new or removed profile picture; {@code actorKey} {@code u:<id>}):
+     * every loaded room where they are present sends its people again
+     * ({@link PresenceOps#actorChanged}). Returns at once.
+     */
+    public void actorChanged(String actorKey) {
+        if (closed || actorKey == null) {
+            return;
+        }
+        for (RoomExecutor e : executors.values()) {
+            if (closed || e.isClosed()) {
+                continue;
+            }
+            try {
+                e.submit(tx -> PresenceOps.actorChanged(tx, actorKey)).whenComplete((changed, failure) -> {
+                    if (failure != null && !(failure instanceof RoomClosedException)) {
+                        LOG.log(System.Logger.Level.WARNING, "Room " + e.roomId() + " could not send its people",
+                                failure);
+                    }
+                });
+            } catch (RuntimeException ex) {
+                // closing meanwhile
+            }
+        }
+    }
+
     /** {@link #itemStatusChanged}, on the calling thread; the futures complete when each room is done (tests). */
     List<CompletableFuture<Boolean>> notifyRooms(String itemId) throws SQLException {
         return notifyRooms(itemId, false);

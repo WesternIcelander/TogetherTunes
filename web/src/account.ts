@@ -1,7 +1,7 @@
 // The user settings (/account/; docs/ui.md#existing-features-in-the-new-ui), in tabs (the URL's hash):
 // - Preferences (`/api/me/settings` through the shared store, prefsclient.ts): double-click alone, Web
 //   Audio (applied at once to the room playing here) and debug mode;
-// - Account: profile, password, the guest merge, linked logins (`/api/me/identities`; linking goes
+// - Account: profile picture (avatarui.ts), profile, password, the guest merge, linked logins (`/api/me/identities`; linking goes
 //   through `/auth/oidc/{slug}/start?intent=link`, which comes back here with `?linked=` or `?error=`);
 // - Sessions (`/api/me/sessions`) with revoke and "log out everywhere else", and API tokens
 //   (`POST /api/auth/token` for the signed-in user; the token is shown once). Sessions carry no IP
@@ -9,6 +9,7 @@
 // - Invites (`users.invite` or `admin.users`): create (the link is shown once), list, revoke.
 import { api, ApiError } from "./api.js";
 import { actorLabel } from "./actor.js";
+import { setUpAvatarSection } from "./avatarui.js";
 import { button, formatTime, h } from "./dom.js";
 import { canRevoke, DEFAULT_EXPIRY_HOURS, EXPIRY_OPTIONS, inviteBody, inviteStatusText, type CreatedInvite,
   type Invite } from "./invites.js";
@@ -412,6 +413,7 @@ async function start(): Promise<void> {
   if (me === null || VIEW.signal.aborted) return;
   renderNav(me);
   showProfile(me);
+  setUpAvatarSection(element("avatar-section"), me, VIEW.signal);
 
   const profile = element<HTMLFormElement>("profile-form");
   onSubmit(profile, element("profile-error"), async () => {

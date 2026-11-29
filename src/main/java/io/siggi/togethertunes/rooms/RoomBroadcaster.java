@@ -595,7 +595,7 @@ final class RoomBroadcaster implements RoomListener {
         for (RoomPresence.Person p : s.people()) {
             keys.add(p.actorKey());
         }
-        return RoomViews.presence(s.presence(), s.people(), views.actors(keys));
+        return RoomViews.presence(s.presence(), s.people(), views.actors(keys), views.avatars(keys));
     }
 
     /** The room's active outputs; none if they can't be read (logged). */

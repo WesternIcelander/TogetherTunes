@@ -2,6 +2,7 @@
 // that needs an account goes through: to the login page when nobody is logged in, and to the
 // change-password page while the password is a temporary one an admin set.
 import { api } from "./api.js";
+import { AVATAR_CHANGED, avatarElement } from "./avatar.js";
 import { h } from "./dom.js";
 import { mergeableGuest, mergedText, mergeGuest, mergeQuestion } from "./guestmerge.js";
 import { navigate, pageSignal, rememberPlaying, showStoppedNote } from "./nav.js";
@@ -17,6 +18,8 @@ export interface MeUser {
   mustChangePassword: boolean;
   isGuest: false;
   permissions: string[];
+  /** The profile picture, when the user has one. */
+  avatarUrl?: string;
 }
 
 /** `GET /api/me` for a guest. */
@@ -140,19 +143,34 @@ function link(href: string, text: string): HTMLAnchorElement {
  * Administration (any `admin.*` permission) and Log out; for
  * everyone else Rooms, Log in and Register. Names are set as text, never parsed as HTML.
  */
+let navUser: MeUser | undefined;
+let navWatching = false;
+
+/** The header's picture follows a change made in this page (avatar.ts `avatarChanged`). */
+function watchNavAvatar(): void {
+  if (navWatching) return;
+  navWatching = true;
+  window.addEventListener(AVATAR_CHANGED, () => {
+    const me = navUser;
+    const old = document.querySelector("#site-nav .account-icon");
+    if (me === undefined || old === null) return;
+    old.replaceWith(avatarElement({ kind: "user", id: me.id, avatarUrl: me.avatarUrl }, "account-icon"));
+  });
+}
+
 export function renderNav(me: Me): void {
   const nav = document.getElementById("site-nav");
   if (nav === null) return;
+  navUser = me.kind === "user" ? me : undefined;
+  watchNavAvatar();
   if (me.kind === "user") {
     const menu = document.createElement("details");
     menu.className = "account-menu";
     const summary = document.createElement("summary");
     summary.className = "account-button";
     summary.title = "Account";
-    const icon = document.createElement("span");
-    icon.className = "account-icon";
-    icon.setAttribute("aria-hidden", "true");
-    icon.textContent = "👤";
+    // The profile picture (avatar.ts), or the placeholder.
+    const icon = avatarElement({ kind: "user", id: me.id, avatarUrl: me.avatarUrl }, "account-icon");
     const who = document.createElement("span");
     who.className = "nav-who";
     who.textContent = me.name;

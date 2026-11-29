@@ -2984,3 +2984,161 @@ body.now-view-open.pb-idle .app-video * {
 .list-youtube[hidden] { display: none; }
 .yt-page-results { gap: 0.6rem; }
 .yt-page-results > li[draggable="true"] { cursor: grab; }
+
+/* Profile pictures (avatar.ts, docs/ui.md#profile-pictures): a picture is cropped to a circle at the
+   place's size. Without one, the placeholder: .avatar-none with .avatar-none-user or .avatar-none-guest
+   (today's person icon for both, until the graphics for them arrive). */
+.avatar-img {
+  display: inline-block;
+  flex: none;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.avatar-none {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+img.account-icon {
+  width: 2rem;
+  height: 2rem;
+  border: none;
+}
+
+img.person-icon {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+img.m-tab-icon {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.avatar-large {
+  width: 6rem;
+  height: 6rem;
+}
+
+.avatar-none.avatar-large {
+  box-sizing: border-box;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  font-size: 3rem;
+}
+
+.avatar-row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.avatar-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+/* The crop modal: the whole image with a square frame on it (outside dimmed, the circle that will
+   show marked), and the circular preview beside it (under it on narrow screens). */
+.modal-box.crop-box {
+  max-width: 40rem;
+}
+
+.crop-layout {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin: 0.75rem 0;
+}
+
+.crop-stage {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.crop-stage .crop-image {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  display: block;
+  max-width: none;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+.crop-frame {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55);
+  cursor: move;
+}
+
+.crop-frame::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 50%;
+  border: 1px dashed rgba(255, 255, 255, 0.85);
+  pointer-events: none;
+}
+
+.crop-frame:focus {
+  outline: 3px solid #4a90e2;
+  outline-offset: 2px;
+}
+
+.crop-handle {
+  position: absolute;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  background: #fff;
+  border: 1px solid #333;
+}
+
+.crop-handle-nw { left: -8px; top: -8px; cursor: nwse-resize; }
+.crop-handle-ne { right: -8px; top: -8px; cursor: nesw-resize; }
+.crop-handle-sw { left: -8px; bottom: -8px; cursor: nesw-resize; }
+.crop-handle-se { right: -8px; bottom: -8px; cursor: nwse-resize; }
+
+@media (pointer: coarse) {
+  .crop-handle {
+    width: 22px;
+    height: 22px;
+  }
+
+  .crop-handle-nw { left: -12px; top: -12px; }
+  .crop-handle-ne { right: -12px; top: -12px; }
+  .crop-handle-sw { left: -12px; bottom: -12px; }
+  .crop-handle-se { right: -12px; bottom: -12px; }
+}
+
+.crop-preview-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.crop-preview {
+  display: block;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: #808080;
+}
