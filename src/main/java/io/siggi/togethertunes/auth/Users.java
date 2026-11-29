@@ -265,6 +265,47 @@ public final class Users {
         }
     }
 
+    /**
+     * A deleted account as Admin → Users' "Show deleted users" lists it
+     * ({@code docs/auth.md#purging-a-deleted-user}): its id and when it was deleted, nothing personal.
+     */
+    public record DeletedView(String id, long deletedAt) {
+    }
+
+    /** A page of deleted accounts; {@code nextCursor} is {@code null} on the last page. */
+    public record DeletedPage(List<DeletedView> items, String nextCursor) {
+    }
+
+    /**
+     * The deleted accounts (tombstones) not purged yet, by id (so roughly in creation order), without
+     * the one that stands in for purged users ({@link UserPurge#PURGED_USER_ID}). {@code cursor} is the
+     * previous page's {@code nextCursor}.
+     */
+    public DeletedPage listDeleted(String cursor, int limit) throws SQLException {
+        if (limit < 1 || limit > LIST_MAX) {
+            throw new IllegalArgumentException("limit must be 1.." + LIST_MAX);
+        }
+        return db.read(c -> {
+            List<DeletedView> items = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement("SELECT id, deleted_at FROM users WHERE deleted_at IS NOT NULL"
+                    + " AND id <> ? AND id > ? ORDER BY id LIMIT " + (limit + 1))) {
+                ps.setString(1, UserPurge.PURGED_USER_ID);
+                ps.setString(2, cursor == null ? "" : cursor);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        items.add(new DeletedView(rs.getString(1), rs.getLong(2)));
+                    }
+                }
+            }
+            String next = null;
+            if (items.size() > limit) {
+                items = new ArrayList<>(items.subList(0, limit));
+                next = items.get(limit - 1).id();
+            }
+            return new DeletedPage(items, next);
+        });
+    }
+
     /** Whether the user exists and isn't deleted (disabled ones too). */
     public static boolean exists(Connection c, String id) throws SQLException {
         if (id == null) {

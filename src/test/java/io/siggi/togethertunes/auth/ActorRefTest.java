@@ -52,6 +52,8 @@ class ActorRefTest {
         assertEquals("Deleted user", deleted.get("name").getAsString());
         assertEquals(true, deleted.get("deleted").getAsBoolean());
         assertEquals(ActorRef.deletedUser("u1"), ActorRef.fromColumns("u1", "Deleted user", null, null));
+        // A purged account (its row gone, the join found no name) looks like a tombstone.
+        assertEquals(ActorRef.deletedUser("u1"), ActorRef.fromColumns("u1", null, null, null));
         assertEquals(true, ActorRef.deletedUser("u1").isDeleted());
         assertEquals(false, ActorRef.user("u1", "Deleted").isDeleted());
         assertThrows(IllegalArgumentException.class, () -> new ActorRef("user", "u1", "A", false, false));

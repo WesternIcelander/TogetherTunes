@@ -16,7 +16,7 @@ import { mountJobs, type JobsView } from "./jobs.js";
 import { mountLibraryImport } from "./libimportui.js";
 import { confirmModal, promptModal } from "./modal.js";
 import { rememberPlaying, viewScope } from "./nav.js";
-import { checkUser, deleteError, deleteUserText } from "./accountdelete.js";
+import { checkUser, deleteAndPurgeText, deletedRowText, deleteError, deleteUserText, PURGE_TEXT } from "./accountdelete.js";
 import { adjustedNotice, coupledChange } from "./roomsettings.js";
 import { formatGib, parseGib, storageText, type StorageStatus } from "./storage.js";
 import { isAdmin, onReady, renderNav, requireUser, type MeUser } from "./session.js";
@@ -196,6 +196,8 @@ async function showTab(): Promise<void> {
 // ------------------------------------------------------------------ users
 
 let userQuery = "";
+/** "Show deleted users": the list shows the deleted accounts not purged yet instead. */
+let showDeleted = false;
 let userCursor: string | undefined;
 let selectedUserId: string | undefined;
 /** The signed-in admin (their own header follows when they change their own picture here). */
@@ -215,17 +217,54 @@ async function loadUsers(reset: boolean): Promise<void> {
     userCursor = undefined;
   }
   let path = "/api/admin/users?limit=50";
-  if (userQuery !== "") path += "&q=" + encodeURIComponent(userQuery);
+  if (showDeleted) {
+    path += "&deleted=true";
+  } else if (userQuery !== "") {
+    path += "&q=" + encodeURIComponent(userQuery);
+  }
   if (userCursor !== undefined) path += "&cursor=" + encodeURIComponent(userCursor);
-  const page = await api<{ items: User[]; nextCursor?: string }>("GET", path);
+  const deleted = showDeleted;
+  const page = await api<{ items: (User | DeletedUser)[]; nextCursor?: string }>("GET", path);
   if (reset) {
     tbody.replaceChildren();
   }
   for (const user of page.items) {
-    tbody.append(userRow(user));
+    tbody.append(deleted ? deletedRow(user as DeletedUser) : userRow(user as User));
   }
   userCursor = page.nextCursor;
   element("user-more").hidden = userCursor === undefined;
+}
+
+/** A deleted account in "Show deleted users" (no personal data). */
+interface DeletedUser { id: string; deletedAt: number }
+
+/** Purges a deleted account (docs/auth.md#purging-a-deleted-user) after a danger confirm. */
+async function purge(id: string): Promise<boolean> {
+  if (!(await confirmModal(PURGE_TEXT, { title: "Purge user", okLabel: "Purge", danger: true, signal: VIEW.signal }))) {
+    return false;
+  }
+  try {
+    await api("POST", "/api/admin/users/" + encodeURIComponent(id) + "/purge");
+  } catch (e) {
+    throw new Error(deleteError(e instanceof ApiError ? e.code : undefined, message(e)));
+  }
+  return true;
+}
+
+function deletedRow(user: DeletedUser): HTMLTableRowElement {
+  const purgeButton = h("button", { type: "button", class: "danger", text: "Purge…" });
+  const row = h("tr", { "data-id": user.id, class: "user-deleted" },
+    h("td", { class: "user-avatar" }, avatarElement({ kind: "user", id: user.id }, "person-icon")),
+    h("td", { class: "actor-deleted", text: "Deleted user" }),
+    h("td", { colspan: "2" }, h("code", { text: user.id })),
+    h("td", {}, deletedRowText(user.deletedAt), " ", purgeButton));
+  purgeButton.addEventListener("click", () => void run(null, purgeButton, async () => {
+    if (await purge(user.id)) {
+      row.remove();
+      status("Purged the deleted user " + user.id + ".");
+    }
+  }));
+  return row;
 }
 
 function userStatus(user: User): string {
@@ -373,6 +412,38 @@ async function showUser(user: User): Promise<void> {
     });
   });
 
+  // Delete and purge: the delete, then the purge (docs/auth.md#purging-a-deleted-user), one confirm.
+  const purgeButton = h("button", { type: "button", class: "danger", text: "Delete and purge…" });
+  purgeButton.addEventListener("click", () => {
+    void promptModal(deleteAndPurgeText(user.username), {
+      title: "Delete and purge user",
+      okLabel: "Delete and purge",
+      danger: true,
+      placeholder: user.username,
+      validate: (text) => checkUser(text, user.username),
+      action: async () => {
+        try {
+          await api("DELETE", userPath);
+          await api("POST", userPath + "/purge");
+        } catch (e) {
+          return deleteError(e instanceof ApiError ? e.code : undefined, e instanceof Error ? e.message : String(e));
+        }
+        if (signedIn !== undefined && signedIn.id === user.id) {
+          rememberPlaying(null);
+          location.assign("/");
+          return null;
+        }
+        status(`Deleted and purged ${user.username}.`);
+        selectedUserId = undefined;
+        panel.hidden = true;
+        panel.replaceChildren();
+        await loadUsers(true);
+        return null;
+      },
+      signal: VIEW.signal,
+    });
+  });
+
   panel.replaceChildren(
     h("h3", { text: user.username }),
     h("p", { class: "muted", text: `Created ${new Date(user.createdAt).toLocaleString()} · ${userStatus(user)}`
@@ -382,7 +453,7 @@ async function showUser(user: User): Promise<void> {
     h("div", { class: "row" }, disableButton, disableError),
     mountLibraryImport(user.id, VIEW.signal),
     h("h4", { text: "Delete user" }),
-    h("div", { class: "row" }, deleteButton));
+    h("div", { class: "row" }, deleteButton, purgeButton));
   panel.hidden = false;
 }
 
@@ -392,6 +463,15 @@ function setUpUsers(): void {
     event.preventDefault();
     userQuery = formValue(search, "q").trim();
     void run(null, search, () => loadUsers(true));
+  });
+  const deletedBox = element<HTMLInputElement>("user-show-deleted");
+  deletedBox.addEventListener("change", () => {
+    showDeleted = deletedBox.checked;
+    selectedUserId = undefined;
+    const panel = element("user-detail");
+    panel.hidden = true;
+    panel.replaceChildren();
+    void run(null, null, () => loadUsers(true));
   });
   const more = element<HTMLButtonElement>("user-more");
   more.addEventListener("click", () => void run(null, more, () => loadUsers(false)));

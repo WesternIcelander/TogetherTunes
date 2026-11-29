@@ -134,6 +134,12 @@ public final class Settings {
      */
     public static final SettingKey<Integer> RETENTION_PURGED_ENTRY_DAYS = SettingKey.integer(
             "retention.purgedEntryDays", 30, -1, 36_500);
+    /**
+     * Days audit log rows are kept; 0 = forever ({@code docs/auth.md#audit-log}). Once none relating
+     * to a deleted user is left, the user is purged ({@code docs/auth.md#purging-a-deleted-user}).
+     */
+    public static final SettingKey<Integer> RETENTION_AUDIT_DAYS = SettingKey.integer(
+            "retention.auditDays", 365, 0, 36_500);
     /** Default here is the documented 1800; {@link #Settings(Database, Config)} uses the config file's value. */
     public static final SettingKey<Integer> INGEST_MAX_DURATION_SECONDS = SettingKey.integer(
             "ingest.maxDurationSeconds", 1800, 1, Integer.MAX_VALUE);
@@ -289,6 +295,7 @@ public final class Settings {
                 MVFINDER_MAX_PER_HOUR, YOUTUBE_SEARCH_MAX_PER_HOUR,
                 RETENTION_UNREFERENCED_DAYS,
                 RETENTION_VIDEO_UNVIEWED_DAYS, RETENTION_VIDEO_AFTER_VIEW_HOURS, RETENTION_PURGED_ENTRY_DAYS,
+                RETENTION_AUDIT_DAYS,
                 INGEST_MAX_DURATION_SECONDS,
                 INGEST_QUICK_PRESET, INGEST_QUALITY_PRESET, INGEST_WORKERS, INGEST_MAX_UPLOAD_BYTES,
                 STORAGE_MIN_FREE_BYTES, MEDIA_UNDO_HOURS,
@@ -581,6 +588,11 @@ public final class Settings {
      */
     public int retentionPurgedEntryDays() throws SQLException {
         return get(RETENTION_PURGED_ENTRY_DAYS);
+    }
+
+    /** Days audit log rows are kept ({@link #RETENTION_AUDIT_DAYS}); 0 means forever. */
+    public int retentionAuditDays() throws SQLException {
+        return get(RETENTION_AUDIT_DAYS);
     }
 
     /** Days a room's history is kept ({@link #ROOMS_REQUEST_HISTORY_DAYS}); 0 means never trim. */

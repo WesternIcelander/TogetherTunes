@@ -31,5 +31,10 @@ class AccountDeleteJsTest {
         String admin = js("admin.js");
         assertTrue(admin.contains("./accountdelete.js"));
         assertTrue(admin.contains("\"DELETE\", userPath"));
+        // Purging (docs/auth.md#purging-a-deleted-user): the deleted-users listing, Purge… and Delete and purge.
+        assertTrue(admin.contains("&deleted=true"));
+        assertTrue(admin.contains("\"/purge\""));
+        assertTrue(admin.contains("PURGE_TEXT"));
+        assertTrue(admin.contains("deleteAndPurgeText"));
     }
 }

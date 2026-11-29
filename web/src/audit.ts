@@ -40,7 +40,7 @@ export const AUDIT_ACTIONS: readonly string[] = [
   "room.member_role", "room.output_created", "room.output_deleted", "room.output_token_rotated",
   "room.output_updated", "room.owner_transferred", "room.updated", "room.user_restricted",
   "room.user_restriction_lifted",
-  "user.avatar_changed", "user.avatar_removed", "user.deleted",
+  "user.avatar_changed", "user.avatar_removed", "user.deleted", "user.purged",
 ];
 
 /** The request path for one page: empty filters are left out, `cursor` continues a listing. */

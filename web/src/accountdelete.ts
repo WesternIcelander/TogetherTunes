@@ -23,6 +23,23 @@ export function deleteUserText(username: string): string {
   return "Delete the account \"" + username + "\"? " + consequences(false) + " Type the username to confirm.";
 }
 
+/**
+ * Purging a deleted account (docs/auth.md#purging-a-deleted-user): Admin → Users' Purge… confirm
+ * (`POST /api/admin/users/{id}/purge`).
+ */
+export const PURGE_TEXT = "Remove every trace of this user, including their audit log entries? This can't be undone.";
+
+/** The admin's "Delete and purge" modal message for `username`: the delete, then the purge. */
+export function deleteAndPurgeText(username: string): string {
+  return "Delete the account \"" + username + "\" and purge it? " + consequences(false)
+    + " Then every trace of it is removed, including its audit log entries. Type the username to confirm.";
+}
+
+/** A deleted account's row in "Show deleted users": no personal data, only the id and when it went. */
+export function deletedRowText(deletedAt: number, locale?: string): string {
+  return "Deleted " + new Date(deletedAt).toLocaleString(locale);
+}
+
 /** Whether `typed` names `username` (ignoring case and surrounding whitespace, as the server does). */
 export function usernameMatches(typed: string, username: string): boolean {
   return typed.trim().toLowerCase() === username.toLowerCase();
@@ -50,6 +67,8 @@ export function deleteError(code: string | undefined, fallback: string): string 
     case "wrong_password": return "The password is wrong.";
     case "confirmation_mismatch": return "Type your username exactly.";
     case "last_admin": return "The last administrator can't be deleted.";
+    case "not_deleted": return "Only a deleted account can be purged.";
+    case "user_not_found": return "This user no longer exists.";
     case "rate_limited": return "Too many wrong passwords; try again later.";
     default: return fallback;
   }

@@ -226,6 +226,9 @@ class PermissionMatrixTest {
             admin("PATCH /api/admin/users/{id}", c -> Call.patch("/api/admin/users/" + c.targetUserId(),
                     "{\"displayName\":\"Renamed\"}"), 200),
             admin("DELETE /api/admin/users/{id}", c -> Call.delete("/api/admin/users/" + c.targetUserId()), 204),
+            // Purge: the target is a live account, so the admin gets 409 not_deleted (past the permission check).
+            admin("POST /api/admin/users/{id}/purge", c -> Call.post("/api/admin/users/" + c.targetUserId()
+                    + "/purge", null), 409),
             admin("POST /api/admin/users/{id}/password", c -> Call.post("/api/admin/users/" + c.targetUserId()
                     + "/password", "{\"password\":\"temporary-password\"}"), 204),
             // No PNG: the admin reaches the image check (the same as PUT /api/me/avatar).
@@ -558,6 +561,7 @@ class PermissionMatrixTest {
         AdminApi admin = TestUploads.withLibraryImport(new AdminApi(database, accounts, users, new Roles(database),
                 permissions, settings), database, dir, config, permissions, List.of(importSource()), clock);
         admin.accountDeleter(deletion);
+        admin.userPurge(new io.siggi.togethertunes.auth.UserPurge(database, clock));
         router = Main.router(config, staticFiles, actors,
                 new SetupApi(accounts, sessions, config.secureCookies(), limits),
                 invitingAuth(new AuthApi(accounts, sessions, settings, config.secureCookies(), limits),

@@ -90,11 +90,13 @@ public record ActorRef(String kind, String id, String name, boolean isGuest, Boo
      * The actor of a row with a user/guest actor pair, as most tables have it
      * ({@code added_by_user_id}/{@code added_by_guest_id}, ...): the user if {@code userId} is
      * set, else the guest if {@code guestId} is set, else {@code null}. The names are the joined
-     * {@code users.display_name} and {@code guests.display_name}.
+     * {@code users.display_name} and {@code guests.display_name}. A user id whose row is gone (a
+     * purged account, {@code docs/auth.md#purging-a-deleted-user}; the join found no name) is shown
+     * like a tombstone, as {@link #deletedUser}.
      */
     public static ActorRef fromColumns(String userId, String userName, String guestId, String guestName) {
         if (userId != null) {
-            return user(userId, Objects.requireNonNull(userName, "user name"));
+            return userName == null ? deletedUser(userId) : user(userId, userName);
         }
         if (guestId != null) {
             return guest(guestId, Objects.requireNonNull(guestName, "guest name"));

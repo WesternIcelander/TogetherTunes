@@ -45,3 +45,16 @@ test("refusals get a short text", () => {
   assert.equal(M.deleteError("other", "Server said"), "Server said");
   assert.equal(M.deleteError(undefined, "Network"), "Network");
 });
+
+test("purging: the confirm text, the delete-and-purge text and the deleted row", () => {
+  assert.equal(M.PURGE_TEXT,
+    "Remove every trace of this user, including their audit log entries? This can't be undone.");
+  const t = M.deleteAndPurgeText("bob");
+  assert.match(t, /^Delete the account "bob" and purge it\?/);
+  assert.match(t, /rooms it owns are deleted/);
+  assert.match(t, /including its audit log entries/);
+  assert.match(t, /Type the username to confirm\.$/);
+  assert.match(M.deletedRowText(0, "en-US"), /^Deleted \S/);
+  assert.equal(M.deleteError("not_deleted", "x"), "Only a deleted account can be purged.");
+  assert.equal(M.deleteError("user_not_found", "x"), "This user no longer exists.");
+});

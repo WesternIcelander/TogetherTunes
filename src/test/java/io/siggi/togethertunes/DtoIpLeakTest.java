@@ -128,6 +128,8 @@ class DtoIpLeakTest {
             "io.siggi.togethertunes.auth.Sessions$Created",
             "io.siggi.togethertunes.auth.Sessions$Page",
             "io.siggi.togethertunes.auth.Sessions$SessionView",
+            "io.siggi.togethertunes.auth.Users$DeletedPage",
+            "io.siggi.togethertunes.auth.Users$DeletedView",
             "io.siggi.togethertunes.auth.Users$Page",
             "io.siggi.togethertunes.auth.Users$RoleRef",
             "io.siggi.togethertunes.auth.Users$UserView",
@@ -818,6 +820,20 @@ class DtoIpLeakTest {
 
         Users.Page userPage = users.list(null, null, Users.LIST_MAX);
         produced.add(userPage);
+        // Show deleted users (docs/auth.md#purging-a-deleted-user): a tombstone's id and when, nothing else.
+        String goneId = io.siggi.togethertunes.db.UuidV7.newId();
+        database.write(c -> {
+            try (java.sql.PreparedStatement ps = c.prepareStatement("INSERT INTO users (id, username, display_name,"
+                    + " created_at, disabled, deleted_at) VALUES (?, ?, 'Deleted user', 1, 1, 2)")) {
+                ps.setString(1, goneId);
+                ps.setString(2, "deleted:" + goneId);
+                ps.executeUpdate();
+            }
+            return null;
+        });
+        Users.DeletedPage deletedPage = users.listDeleted(null, Users.LIST_MAX);
+        assertEquals(1, deletedPage.items().size());
+        produced.add(deletedPage);
         for (Users.UserView u : userPage.items()) {
             produced.add(users.get(u.id()));
             produced.add(sessions.list(u.id(), null, Sessions.LIST_MAX));
@@ -1092,7 +1108,7 @@ class DtoIpLeakTest {
         List<String> paths = List.of("/", "/test/ws-echo.html", "/js/test/ws-echo.js", "/ws/echo", "/ws",
                 "/test/ws-echo/closes?tag=dto-leak", "/api/setup", "/api/me", "/api/me/sessions", "/api/me/identities",
                 "/api/me/merge-guest", "/api/me/play-session", "/api/me/history", "/api/me/settings", "/api/invites",
-                "/api/admin/users", "/api/admin/users?q=ali", "/api/admin/users/" + f.aliceId,
+                "/api/admin/users", "/api/admin/users?q=ali", "/api/admin/users?deleted=true", "/api/admin/users/" + f.aliceId,
                 "/api/admin/users/" + f.aliceId + "/roles", "/avatars/" + f.aliceId + ".jpg", "/api/admin/roles", "/api/admin/roles/" + f.roleId,
                 "/api/admin/roles/" + f.roleId + "/permissions", "/api/admin/settings", "/api/admin/storage", "/api/auth/providers",
                 "/api/admin/providers", "/api/admin/providers/" + f.providerId(), "/api/admin/encoding", "/api/admin/guests",

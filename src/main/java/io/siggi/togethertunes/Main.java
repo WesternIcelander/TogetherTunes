@@ -578,6 +578,11 @@ public final class Main {
                 .sockets(roomSocket).uploads(uploads).imports(libraryImports).avatars(avatars);
         me.accountDeleter(accountDeletion);
         admin.accountDeleter(accountDeletion);
+        // Purging deleted users (POST /api/admin/users/{id}/purge, and automatically from the retention
+        // sweep once no audit row relating to them is left; docs/auth.md#purging-a-deleted-user).
+        io.siggi.togethertunes.auth.UserPurge userPurge = new io.siggi.togethertunes.auth.UserPurge(database,
+                Clock.systemUTC()).avatars(avatars).before(uploads::deleteOfUser);
+        admin.userPurge(userPurge);
         Router appRouter = router(config, staticFiles, actors, setup, auth, sessionsApi, me, admin, providersApi, activity,
                 uploadsApi, youtubeApi, libraryApi, itemsApi, playlistsApi, userLibrariesApi, mediaApi,
                 roomsApi, roomSocket);
@@ -736,6 +741,10 @@ public final class Main {
                 Clock.systemUTC());
         retention.alsoRun("trimmed room history entries", roomHistory::trim);
         retention.alsoRun("trimmed play history entries", playHistory::trim);
+        // retention.auditDays, then the deleted users with no audit row relating to them left.
+        retention.alsoRun("deleted old audit log rows", new io.siggi.togethertunes.retention.AuditRetention(
+                database, settings::retentionAuditDays, Clock.systemUTC())::sweep);
+        retention.alsoRun("purged deleted users", userPurge::purgeUnaudited);
         retention.start();
         // Starts the enabled RTMP pushes, then re-checks every 10 s.
         outputControl.start();

@@ -50,6 +50,12 @@ import java.util.Set;
  *       when {@link #accountDeleter} was given. {@code 404 user_not_found} (also an already deleted
  *       one), {@code 409 last_admin}; the acting admin may delete themselves. Audited
  *       {@value AccountDeleter#AUDIT_DELETED}.</li>
+ *   <li>{@code GET /api/admin/users?deleted=true&cursor=&limit=} → {@code {"items": [{"id",
+ *       "deletedAt"}], "nextCursor"?}}: the deleted accounts not purged yet, by id, nothing personal.</li>
+ *   <li>{@code POST /api/admin/users/{id}/purge} → {@code 204}: purges a deleted account
+ *       ({@code docs/auth.md#purging-a-deleted-user}, {@link UserPurge}), when {@link #userPurge} was
+ *       given. {@code 404 user_not_found}, {@code 409 not_deleted}. Audited
+ *       {@value UserPurge#AUDIT_PURGED}.</li>
  *   <li>{@code POST /api/admin/users/{id}/password} {@code {"password"}} → {@code 204}: sets a
  *       temporary password and logs the user out everywhere (except the acting session).</li>
  *   <li>{@code GET /api/admin/users/{id}/roles} → {@code {"items": [role]}};
@@ -139,6 +145,7 @@ public final class AdminApi {
     private volatile EncodingInfo encodingInfo;
     private volatile java.util.function.Consumer<Router> libraryImportRoutes = router -> { };
     private volatile AccountDeleter accountDeleter;
+    private volatile UserPurge userPurge;
 
     /** What {@code GET /api/admin/encoding} reports on. */
     public interface EncodingInfo {
@@ -213,6 +220,11 @@ public final class AdminApi {
         this.accountDeleter = Objects.requireNonNull(deleter);
     }
 
+    /** Serves {@code POST /api/admin/users/{id}/purge} through {@code purge}; call before {@link #register}. */
+    public void userPurge(UserPurge purge) {
+        this.userPurge = Objects.requireNonNull(purge);
+    }
+
     public void register(Router router) {
         var usersPerm = permissions.hook(Permission.ADMIN_USERS);
         var rolesPerm = permissions.hook(Permission.ADMIN_ROLES);
@@ -223,6 +235,9 @@ public final class AdminApi {
         router.patch("/api/admin/users/{id}", this::updateUser, usersPerm);
         if (accountDeleter != null) {
             router.delete("/api/admin/users/{id}", this::deleteUser, usersPerm);
+        }
+        if (userPurge != null) {
+            router.post("/api/admin/users/{id}/purge", this::purgeUser, usersPerm);
         }
         router.post("/api/admin/users/{id}/password", this::setPassword, usersPerm);
         router.get("/api/admin/users/{id}/roles", this::getUserRoles, usersPerm);
@@ -254,6 +269,22 @@ public final class AdminApi {
     private void listUsers(Request request, Response response) throws Exception {
         int limit = limit(request, Users.LIST_DEFAULT, Users.LIST_MAX);
         String cursor = emptyToNull(request.query("cursor"));
+        if ("true".equals(request.query("deleted"))) {
+            // Show deleted users: the tombstones, by id and when deleted, nothing personal.
+            Users.DeletedPage page = users.listDeleted(cursor, limit);
+            List<Map<String, Object>> items = new ArrayList<>();
+            for (Users.DeletedView u : page.items()) {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("id", u.id());
+                m.put("deletedAt", u.deletedAt());
+                items.add(m);
+            }
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("items", items);
+            out.put("nextCursor", page.nextCursor());
+            send(response, 200, out);
+            return;
+        }
         Users.Page page = users.list(request.query("q"), cursor, limit);
         List<Map<String, Object>> items = new ArrayList<>();
         for (Users.UserView u : page.items()) {
@@ -338,6 +369,13 @@ public final class AdminApi {
         users.get(id); // 404 first
         requireMayManage(actor, id);
         accountDeleter.delete(id, actor.userId(), request.clientIp());
+        response.header("Cache-Control", "no-store");
+        response.empty(204);
+    }
+
+    private void purgeUser(Request request, Response response) throws Exception {
+        Actor.User actor = actor(request);
+        userPurge.purge(request.pathParam("id"), actor.userId(), request.clientIp());
         response.header("Cache-Control", "no-store");
         response.empty(204);
     }
