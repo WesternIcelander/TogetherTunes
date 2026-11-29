@@ -81,7 +81,7 @@ abstract class InitialSchemaContract {
                 "current_audio_only", "alone_user_id", "autoplay_stopped_at", "autoplay_stopped_reason",
                 "autoplay_stopped_minutes");
         t("alone_sessions", "user_id", "room_id", "resume_playing", "deleted_room_name", "fork_json", "updated_at");
-        t("play_history", "id", "user_id", "item_id", "room_id", "room_name", "played_at");
+        t("play_history", "id", "user_id", "item_id", "room_id", "room_name", "played_at", "source", "client_id");
         t("room_members", "room_id", "user_id", "role", "joined_at");
         t("room_autoplay_selections", "room_id", "playlist_id", "user_id", "selected_at");
         t("room_bans", "room_id", "subject", "target_kind", "target", "expires_at", "created_by_user_id",

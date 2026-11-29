@@ -453,4 +453,162 @@ abstract class AloneSessionsContract {
         expectError(400, "invalid_cursor", call(alice, "GET", "/api/me/history?cursor=x", null));
         expectError(400, "invalid_limit", call(alice, "GET", "/api/me/history?limit=0", null));
     }
+
+    // ------------------------------------------------------------------ reported plays (POST /api/me/plays)
+
+    private static String play(String id, String itemId, long playedAt, long playedMs, String source) {
+        return "{\"id\":\"" + id + "\",\"itemId\":\"" + itemId + "\",\"playedAt\":" + playedAt
+                + ",\"playedMs\":" + playedMs + ",\"source\":\"" + source + "\"}";
+    }
+
+    private static String batch(String... plays) {
+        return "{\"plays\":[" + String.join(",", plays) + "]}";
+    }
+
+    private Long lastViewed(String itemId) throws SQLException {
+        return db.read(c -> {
+            try (PreparedStatement ps = c.prepareStatement("SELECT last_viewed_at FROM items WHERE id = ?")) {
+                ps.setString(1, itemId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    long v = rs.getLong(1);
+                    return rs.wasNull() ? null : v;
+                }
+            }
+        });
+    }
+
+    private static final long MIN = 60_000L;
+    private static final long DAY = 24 * 60 * MIN;
+
+    @Test
+    void reportedPlaysCountIdempotencyAndHistoryOrder() throws Exception {
+        String song1 = item("One");
+        String song2 = item("Two");
+        String song3 = item("Three");
+        // the server's own alone-room play at T0
+        add(aloneRoom(alice), aliceId, song3);
+        clock.advance(60 * MIN);
+        long now = T0 + 60 * MIN;
+        String p1 = UuidV7.newId();
+        String p2 = UuidV7.newId();
+        String p3 = UuidV7.newId();
+        String body = batch(
+                play(p1, song1, T0 - 10 * MIN, 0, "offline"), // 0 ms still counts
+                play(p2, song2, T0 + 30 * MIN, 200_000, "app"),
+                play(p3, song1, now + 4 * MIN, 1000, "offline"), // within the skew: recorded at now
+                play(UuidV7.newId(), UuidV7.newId(), T0, 1000, "offline"), // unknown item
+                play(UuidV7.newId(), "x", T0, 1000, "offline"), // malformed item id: unknown
+                play(UuidV7.newId(), song1, now + 6 * MIN, 1000, "offline"), // too far ahead
+                play(UuidV7.newId(), song1, now - 91 * DAY, 1000, "offline"), // too old
+                play(p1, song2, T0, 1000, "offline")); // a duplicate id in the batch
+        JsonObject r = ok(200, alice, "POST", "/api/me/plays", body);
+        assertEquals(3, r.get("accepted").getAsInt(), r.toString());
+        assertEquals(5, r.get("ignored").getAsInt(), r.toString());
+        // the same batch again: nothing new
+        r = ok(200, alice, "POST", "/api/me/plays", body);
+        assertEquals(0, r.get("accepted").getAsInt(), r.toString());
+        assertEquals(8, r.get("ignored").getAsInt(), r.toString());
+        // ids are per user: bob may use the same id
+        r = ok(200, bob, "POST", "/api/me/plays", batch(play(p1, song1, T0, 1, "offline")));
+        assertEquals(1, r.get("accepted").getAsInt(), r.toString());
+
+        // history: at their playedAt, in time order with the server's own rows, with their source
+        JsonArray items = ok(200, alice, "GET", "/api/me/history", null).getAsJsonArray("items");
+        assertEquals(4, items.size(), items.toString());
+        String[][] want = {
+                {song1, String.valueOf(now), "offline"},
+                {song2, String.valueOf(T0 + 30 * MIN), "app"},
+                {song3, String.valueOf(T0), "alone"},
+                {song1, String.valueOf(T0 - 10 * MIN), "offline"}};
+        for (int i = 0; i < want.length; i++) {
+            JsonObject row = items.get(i).getAsJsonObject();
+            assertEquals(want[i][0], row.getAsJsonObject("item").get("id").getAsString(), row.toString());
+            assertEquals(Long.parseLong(want[i][1]), row.get("playedAt").getAsLong(), row.toString());
+            assertEquals(want[i][2], row.get("source").getAsString(), row.toString());
+            assertFalse(row.has("room"), row.toString());
+        }
+        assertEquals(1, ok(200, bob, "GET", "/api/me/history", null).getAsJsonArray("items").size());
+
+        // views: at the play's time, never backwards
+        assertEquals(now, lastViewed(song1));
+        assertEquals(T0 + 30 * MIN, lastViewed(song2));
+        r = ok(200, alice, "POST", "/api/me/plays", batch(play(UuidV7.newId(), song2, T0 - 30 * MIN, 5, "app")));
+        assertEquals(1, r.get("accepted").getAsInt());
+        assertEquals(T0 + 30 * MIN, lastViewed(song2), "an older play doesn't move the view back");
+        r = ok(200, alice, "POST", "/api/me/plays", batch(play(UuidV7.newId(), song2, T0 + 45 * MIN, 5, "app")));
+        assertEquals(1, r.get("accepted").getAsInt());
+        assertEquals(T0 + 45 * MIN, lastViewed(song2));
+    }
+
+    @Test
+    void reportedPlaysInARoomCarryTheRoomSource() throws Exception {
+        String song = item("One");
+        String party = room(bob, "Party", "public");
+        join(alice, party);
+        registry.call(party, tx -> {
+            tx.state().presence().join("conn-1", "u:" + aliceId, RoomPresence.Mode.LISTEN);
+            return null;
+        });
+        add(party, bobId, song);
+        JsonObject row = ok(200, alice, "GET", "/api/me/history", null).getAsJsonArray("items").get(0)
+                .getAsJsonObject();
+        assertEquals("room", row.get("source").getAsString());
+        assertEquals(party, row.getAsJsonObject("room").get("id").getAsString());
+    }
+
+    @Test
+    void reportedPlaysValidationAndLimit() throws Exception {
+        String song = item("One");
+        String id = UuidV7.newId();
+        expectError(401, "not_authenticated", call(null, "POST", "/api/me/plays", batch()));
+        expectError(400, "invalid_plays", call(alice, "POST", "/api/me/plays", "{}"));
+        expectError(400, "invalid_plays", call(alice, "POST", "/api/me/plays", "{\"plays\":{}}"));
+        expectError(400, "unknown_field", call(alice, "POST", "/api/me/plays", "{\"plays\":[],\"x\":1}"));
+        expectError(400, "invalid_plays", call(alice, "POST", "/api/me/plays", batch("1")));
+        expectError(400, "invalid_plays", call(alice, "POST", "/api/me/plays",
+                batch(play(id, song, T0, 1, "room"))));
+        expectError(400, "invalid_plays", call(alice, "POST", "/api/me/plays",
+                batch(play("not-a-uuid", song, T0, 1, "offline"))));
+        expectError(400, "invalid_plays", call(alice, "POST", "/api/me/plays",
+                batch(play(id, song, T0, -1, "offline"))));
+        expectError(400, "invalid_plays", call(alice, "POST", "/api/me/plays",
+                batch(play(id, song, T0, 1, "offline").replace("\"playedMs\":1", "\"playedMs\":1.5"))));
+        expectError(400, "invalid_plays", call(alice, "POST", "/api/me/plays",
+                batch(play(id, song, T0, 1, "offline").replace("\"playedAt\":" + T0, "\"playedAt\":\"" + T0 + "\""))));
+        // a bad play rejects the whole batch: the good one before it wasn't recorded
+        expectError(400, "invalid_plays", call(alice, "POST", "/api/me/plays",
+                batch(play(id, song, T0, 1, "offline"), play(UuidV7.newId(), song, T0, 1, "stream"))));
+        assertEquals(0, ok(200, alice, "GET", "/api/me/history", null).getAsJsonArray("items").size());
+        // unknown fields inside a play are ignored
+        JsonObject r = ok(200, alice, "POST", "/api/me/plays", batch(play(id, song, T0, 1, "offline")
+                .replace("{", "{\"future\":true,")));
+        assertEquals(1, r.get("accepted").getAsInt());
+
+        // at most 500 plays
+        List<String> many = new ArrayList<>();
+        for (int i = 0; i < PlayHistory.REPORT_MAX; i++) {
+            many.add(play(UuidV7.newId(), song, T0 - i, 1, "offline"));
+        }
+        r = ok(200, alice, "POST", "/api/me/plays", batch(many.toArray(String[]::new)));
+        assertEquals(PlayHistory.REPORT_MAX, r.get("accepted").getAsInt());
+        many.add(play(UuidV7.newId(), song, T0, 1, "offline"));
+        expectError(413, "too_many_plays", call(alice, "POST", "/api/me/plays", batch(many.toArray(String[]::new))));
+    }
+
+    @Test
+    void trimKeepsReportedPlaysForTheirWindow() throws Exception {
+        String song = item("One");
+        PlayHistory history = new PlayHistory(db, () -> 30, clock);
+        String old = UuidV7.newId();
+        PlayHistory.Reported r = history.report(aliceId, List.of(
+                new PlayHistory.Play(old, song, T0 - 40 * DAY, 1, "offline")));
+        assertEquals(new PlayHistory.Reported(1, 0), r);
+        assertEquals(0, history.trim(), "kept: a resend of it must still be ignored");
+        assertEquals(0, history.list(aliceId, null, 10).items().size(), "but not listed after 30 days");
+        assertEquals(new PlayHistory.Reported(0, 1), history.report(aliceId, List.of(
+                new PlayHistory.Play(old, song, T0 - 40 * DAY, 1, "offline"))));
+        clock.advance(51 * DAY);
+        assertEquals(1, history.trim());
+    }
 }

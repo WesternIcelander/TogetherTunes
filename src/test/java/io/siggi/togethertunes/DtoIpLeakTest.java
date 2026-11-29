@@ -172,6 +172,7 @@ class DtoIpLeakTest {
             "io.siggi.togethertunes.rooms.PlayHistory$Page",
             "io.siggi.togethertunes.rooms.PlayHistory$Row",
             "io.siggi.togethertunes.rooms.PlayHistory$RoomRef",
+            "io.siggi.togethertunes.rooms.PlayHistory$Reported",
             "io.siggi.togethertunes.rooms.Rooms$Member",
             "io.siggi.togethertunes.rooms.Rooms$MemberPage",
             "io.siggi.togethertunes.rooms.Rooms$Page",
@@ -200,6 +201,8 @@ class DtoIpLeakTest {
             Map.entry("io.siggi.togethertunes.auth.AppLogin$Exchanged", "a code exchange's result; the token"
                     + " response is built from the token and GET /api/me's user"),
             Map.entry("io.siggi.togethertunes.auth.AppLogin$Ok", "an exchange's outcome inside its transaction"),
+            Map.entry("io.siggi.togethertunes.rooms.PlayHistory$Play", "a reported play parsed from the request"
+                    + " (POST /api/me/plays); the answer is Reported"),
             Map.entry("io.siggi.togethertunes.auth.AppLogin$Failed", "an exchange's outcome inside its transaction"),
             Map.entry("io.siggi.togethertunes.auth.AppLoginApi$DeviceBody", "the /link page's request body;"
                     + " never sent"),
@@ -976,8 +979,16 @@ class DtoIpLeakTest {
         produced.add(new io.siggi.togethertunes.rooms.PlayHistory.Page(List.of(
                 new io.siggi.togethertunes.rooms.PlayHistory.Row(io.siggi.togethertunes.db.UuidV7.newId(), 1L,
                         library.list(aliceId, null, null, null, Library.LIST_MAX).items().get(0).item(),
-                        new io.siggi.togethertunes.rooms.PlayHistory.RoomRef(roomPage.items().get(0).id(), "Party"))),
+                        new io.siggi.togethertunes.rooms.PlayHistory.RoomRef(roomPage.items().get(0).id(), "Party"), "room")),
                 null));
+        // POST /api/me/plays (reported plays): its answer, and the history listing them
+        io.siggi.togethertunes.rooms.PlayHistory reported = new io.siggi.togethertunes.rooms.PlayHistory(database,
+                settings::roomsRequestHistoryDays, clock);
+        produced.add(reported.report(aliceId, List.of(new io.siggi.togethertunes.rooms.PlayHistory.Play(
+                io.siggi.togethertunes.db.UuidV7.newId(),
+                library.list(aliceId, null, null, null, Library.LIST_MAX).items().get(0).item().id(),
+                io.siggi.togethertunes.db.EpochMs.now(clock) - 60_000, 30_000, "offline"))));
+        produced.add(reported.list(aliceId, null, io.siggi.togethertunes.rooms.PlayHistory.LIST_MAX));
         produced.add(roles.list());
         io.siggi.togethertunes.auth.Providers loginProviders = new io.siggi.togethertunes.auth.Providers(database,
                 new io.siggi.togethertunes.secrets.SecretCipher(new byte[32]));
@@ -1542,6 +1553,8 @@ class DtoIpLeakTest {
         // the alone state: alice joins her room and leaves it again
         expect(200, alice, "POST", "/api/me/play-session/join", "{\"room\":\"" + roomSlug + "\"}");
         expect(200, alice, "POST", "/api/me/play-session/leave", "{\"choice\":\"fork\"}");
+        // a play the app reports
+        expect(200, alice, "POST", "/api/me/plays", "{\"plays\":[]}");
         // guest bans: alice looks at the cookie guest, bans it, lists, lifts and bans it again (it stays banned)
         String cookieGuestId = json(expect(200, cookieGuest, "GET", "/api/me", null)).get("id").getAsString();
         String banPath = "/api/rooms/" + roomSlug + "/guest-bans/" + cookieGuestId;

@@ -530,6 +530,9 @@ class PermissionMatrixTest {
             row("POST /api/me/play-session/leave", c -> Call.post("/api/me/play-session/leave", "{\"choice\":\"restore\"}"),
                     401, 401, 409, 409),
             row("GET /api/me/history", c -> Call.get("/api/me/history"), 401, 401, 200, 200),
+            // Plays an app reports (offline or its local alone mode): users only, like the history
+            // (AloneSessionsContract covers the rules).
+            row("POST /api/me/plays", c -> Call.post("/api/me/plays", "{\"plays\":[]}"), 401, 401, 200, 200),
 
             // The M0 WebSocket test page: open to everyone.
             row("GET /ws/echo", c -> Call.socket("/ws/echo"), WS_UPGRADED, WS_UPGRADED, WS_UPGRADED, WS_UPGRADED),
