@@ -268,6 +268,19 @@ A deleted account ([auth.md](auth.md#deleting-an-account)) keeps its `users` row
 | `library_imports.user_id` / `started_by_user_id` | a running import is cancelled; the rows stay |
 | `audit_log` (no foreign keys) | kept, IP included (admins only, `IpAccess`) |
 
+**Purge** ([auth.md](auth.md#purging-a-deleted-user), `auth/UserPurge`, 2026-11-29): the tombstone row itself is deleted. Every foreign key to `users` has a defined purge behaviour:
+
+| Table / column | On purge |
+|---|---|
+| `items.added_by_user_id`, `items.pinned_by_user_id`, `queue_entries.added_by_user_id`, `item_links.added_by`, `invites.created_by_user_id`, `invites.used_by_user_id`, `room_bans.created_by_user_id`, `library_imports.started_by_user_id` | set to the shared stand-in tombstone `00000000-0000-7000-8000-000000000000` (created on the first purge; not `NULL`: the `items` / `queue_entries` actor-pair CHECK forbids it, and changing it would mean rebuilding both tables on SQLite) |
+| `library_imports.user_id` (with its `library_import_tracks`), `uploads.user_id` | deleted |
+| `room_bans` against it (`subject` `u:<id>`, or `target_kind` `user` with its id) | deleted (normally gone with the delete) |
+| `password_credentials`, `user_identities`, `user_roles`, `sessions`, `user_settings`, `library_entries`, `playlists`, `room_autoplay_selections`, `alone_sessions`, `play_history`, `room_members`, `votes`, `skip_votes` | already gone with the delete; `ON DELETE CASCADE` |
+| `rooms.owner_id`, `rooms.alone_user_id` | none left (deleted with the account); a purge that finds one fails |
+| `audit_log` rows relating to it (`actor_user_id`, or the id in `target` or `details_json`) | deleted; one `user.purged` row (target: the id) is written |
+
+No migration: the foreign keys stay as they are. `audit_log` itself is trimmed by `retention.auditDays` (`retention/AuditRetention`).
+
 ## Secrets and IP addresses at rest
 
 - `client_secret_enc` is encrypted with AES-GCM (so was `rtmp_key_enc` before migration 0007; RTMP stream keys are now plain text in `rtmp_key`, see above). The key comes from `<data>/secret.key`, generated on first start with permissions 0600, or from an environment variable.
