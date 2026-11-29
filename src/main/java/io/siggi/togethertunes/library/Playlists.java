@@ -85,7 +85,10 @@ public final class Playlists {
      * Songs. {@code version} only grows, and moves whenever anything {@code GET
      * /api/playlists/{id}} shows changes (name, description, entries added, removed or moved, an
      * entry's item; {@code docs/apps.md#offline-sync}): the larger of {@code playlists.version} and
-     * its items' {@code sync_version}, both set by triggers ({@link LibrarySync}).
+     * its items' {@code sync_version}, both set by triggers ({@link LibrarySync}). On PostgreSQL the
+     * versions are keyed by the writing transaction and capped at the reading snapshot's horizon
+     * ({@link SyncSql}), so a change that commits late still moves it (the writes that return a
+     * playlist read it again after they commit, so they return the version a read gives).
      */
     public record Playlist(String id, String name, String description, int entryCount, long createdAt,
                            long updatedAt, String builtin, long version) {
@@ -126,6 +129,12 @@ public final class Playlists {
         this.library = Objects.requireNonNull(library);
         this.youtube = Objects.requireNonNull(youtube);
         this.clock = Objects.requireNonNull(clock);
+        SyncSql sync = SyncSql.of(db);
+        this.versionColumns = sync.key("p") + ", (SELECT MAX(" + sync.itemKey("vi") + ") FROM playlist_entries ve"
+                + " JOIN items vi ON vi.id = ve.item_id WHERE ve.playlist_id = p.id), " + sync.horizon;
+        this.summarySql = "SELECT p.id, p.name, p.description, p.created_at, p.updated_at,"
+                + " (SELECT COUNT(*) FROM playlist_entries e WHERE e.playlist_id = p.id), p.builtin, p.position, "
+                + versionColumns + " FROM playlists p";
     }
 
     /** The library this instance adds to (its owners' library entries). */
@@ -188,14 +197,12 @@ public final class Playlists {
     // ------------------------------------------------------------------ playlists
 
     /**
-     * A playlist's version, as two columns for the alias {@code p} (read with {@link #version(ResultSet,
-     * int)}): {@code playlists.version} and the newest {@code sync_version} of its items.
+     * A playlist's version, as three columns for the alias {@code p} (read with {@link #version(ResultSet,
+     * int)}): the playlist row's key, the largest key of its items, and the horizon that caps them on
+     * PostgreSQL ({@link SyncSql}).
      */
-    private static final String VERSION = "p.version, (SELECT MAX(vi.sync_version) FROM playlist_entries ve"
-            + " JOIN items vi ON vi.id = ve.item_id WHERE ve.playlist_id = p.id)";
-    private static final String SUMMARY = "SELECT p.id, p.name, p.description, p.created_at, p.updated_at,"
-            + " (SELECT COUNT(*) FROM playlist_entries e WHERE e.playlist_id = p.id), p.builtin, p.position, "
-            + VERSION + " FROM playlists p";
+    private final String versionColumns;
+    private final String summarySql;
     /** 0 for the built-in playlist (listed first), 1 for the others. */
     private static final String RANK = "(CASE WHEN p.builtin IS NULL THEN 1 ELSE 0 END)";
 
@@ -204,9 +211,9 @@ public final class Playlists {
                 rs.getLong(5), rs.getString(7), version(rs, 9));
     }
 
-    /** The two columns of {@link #VERSION} at {@code index}: the playlist's version. */
+    /** The three columns of {@link #versionColumns} at {@code index}: the playlist's version. */
     private static long version(ResultSet rs, int index) throws SQLException {
-        return Math.max(rs.getLong(index), rs.getLong(index + 1));
+        return SyncSql.cap(Math.max(rs.getLong(index), rs.getLong(index + 1)), rs.getLong(index + 2));
     }
 
     /**
@@ -217,7 +224,7 @@ public final class Playlists {
      */
     public long version(String ownerId, String playlistId) throws SQLException {
         Long v = db.read(c -> {
-            try (PreparedStatement ps = c.prepareStatement("SELECT " + VERSION
+            try (PreparedStatement ps = c.prepareStatement("SELECT " + versionColumns
                     + " FROM playlists p WHERE p.id = ? AND p.owner_id = ?")) {
                 ps.setString(1, playlistId);
                 ps.setString(2, ownerId);
@@ -263,7 +270,7 @@ public final class Playlists {
             }
             cursorId = parts[2];
         }
-        String sql = SUMMARY + " WHERE p.owner_id = ?"
+        String sql = summarySql + " WHERE p.owner_id = ?"
                 + (cursorId != null ? " AND (" + RANK + " > ? OR (" + RANK + " = ? AND (p.position > ?"
                 + " OR (p.position = ? AND p.id > ?))))" : "")
                 + " ORDER BY " + RANK + ", p.position, p.id LIMIT " + (limit + 1);
@@ -312,7 +319,7 @@ public final class Playlists {
         String cleanDescription = description(description);
         String id = UuidV7.newId();
         long now = EpochMs.now(clock);
-        return db.write(c -> {
+        return committed(ownerId, db.write(c -> {
             long top;
             try (PreparedStatement ps = c.prepareStatement("SELECT COUNT(*), MIN(position) FROM playlists"
                     + " WHERE owner_id = ? AND builtin IS NULL")) {
@@ -329,7 +336,17 @@ public final class Playlists {
             }
             insert(c, id, ownerId, cleanName, cleanDescription, null, top, now);
             return summary(c, ownerId, id);
-        });
+        }));
+    }
+
+    /**
+     * {@code written}, read again once its write committed: on PostgreSQL a version read inside the
+     * writing transaction is capped below it ({@link SyncSql}), so the app would see it change once
+     * for nothing. {@code written} itself if the playlist is gone by then.
+     */
+    private Playlist committed(String ownerId, Playlist written) throws SQLException {
+        Playlist now = db.read(c -> summary(c, ownerId, written.id()));
+        return now != null ? now : written;
     }
 
     private static void insert(Connection c, String id, String ownerId, String name, String description,
@@ -366,7 +383,7 @@ public final class Playlists {
         return db.read(c -> page(c, ownerId, playlistId));
     }
 
-    private static PlaylistPage page(Connection c, String ownerId, String playlistId) throws SQLException {
+    private PlaylistPage page(Connection c, String ownerId, String playlistId) throws SQLException {
         Playlist p = summary(c, ownerId, playlistId);
         if (p == null) {
             throw playlistNotFound();
@@ -385,8 +402,8 @@ public final class Playlists {
                 p.updatedAt(), p.builtin(), p.version(), List.copyOf(entries));
     }
 
-    private static Playlist summary(Connection c, String ownerId, String playlistId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(SUMMARY + " WHERE p.id = ? AND p.owner_id = ?")) {
+    private Playlist summary(Connection c, String ownerId, String playlistId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(summarySql + " WHERE p.id = ? AND p.owner_id = ?")) {
             ps.setString(1, playlistId);
             ps.setString(2, ownerId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -407,7 +424,7 @@ public final class Playlists {
         String newDescription = edit.description() != null ? description(edit.description()) : null;
         boolean clear = edit.clearDescription() || (edit.description() != null && newDescription == null);
         long now = EpochMs.now(clock);
-        return db.write(c -> {
+        return committed(ownerId, db.write(c -> {
             lock(c, ownerId, playlistId);
             Playlist before = summary(c, ownerId, playlistId);
             if (before.builtin() != null) {
@@ -427,7 +444,7 @@ public final class Playlists {
                 ps.executeUpdate();
             }
             return summary(c, ownerId, playlistId);
-        });
+        }));
     }
 
     /**
@@ -783,7 +800,7 @@ public final class Playlists {
     public List<Playlist> containing(String ownerId, String itemId) throws SQLException {
         return db.read(c -> {
             List<Playlist> out = new ArrayList<>();
-            try (PreparedStatement ps = c.prepareStatement(SUMMARY + " WHERE p.owner_id = ? AND EXISTS (SELECT 1"
+            try (PreparedStatement ps = c.prepareStatement(summarySql + " WHERE p.owner_id = ? AND EXISTS (SELECT 1"
                     + " FROM playlist_entries x WHERE x.playlist_id = p.id AND x.item_id = ?)"
                     + " ORDER BY " + RANK + ", p.position, p.id")) {
                 ps.setString(1, ownerId);
@@ -1000,7 +1017,7 @@ public final class Playlists {
             throw new IllegalArgumentException("entryIds must be distinct and not empty");
         }
         long now = EpochMs.now(clock);
-        return db.write(c -> {
+        PlaylistPage written = db.write(c -> {
             lock(c, ownerId, playlistId);
             List<String> order = new ArrayList<>();
             List<Double> positions = new ArrayList<>();
@@ -1031,6 +1048,12 @@ public final class Playlists {
             }
             return page(c, ownerId, playlistId);
         });
+        // Read again once committed, as committed(Playlist) does.
+        try {
+            return get(ownerId, playlistId);
+        } catch (HttpError gone) {
+            return written;
+        }
     }
 
     /**

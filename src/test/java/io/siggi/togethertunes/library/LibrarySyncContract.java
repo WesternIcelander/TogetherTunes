@@ -578,7 +578,10 @@ abstract class LibrarySyncContract {
     @Test
     void malformedCursors() throws Exception {
         long a0 = v(alice);
-        for (String bad : List.of("x", "1_2", "1_2_notanid", "5_9_" + UuidV7.newId(), "9_" + a0 + "_" + UuidV7.newId())) {
+        for (String bad : List.of("x", "1_2", "1_2_3_notanid", a0 + "_" + a0 + "_" + UuidV7.newId(),
+                (a0 + 5) + "_" + (a0 + 9) + "_" + a0 + "_" + UuidV7.newId(),
+                a0 + "_" + a0 + "_" + (a0 + 1) + "_" + UuidV7.newId(),
+                (a0 + 9) + "_" + (a0 + 5) + "_" + (a0 + 1) + "_" + UuidV7.newId())) {
             HttpError e = assertThrows(HttpError.class, () -> sync.changes(alice.userId(), a0, bad, 10), bad);
             assertEquals("invalid_cursor", e.code(), bad);
         }

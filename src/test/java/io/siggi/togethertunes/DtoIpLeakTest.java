@@ -418,6 +418,7 @@ class DtoIpLeakTest {
             Map.entry("io.siggi.togethertunes.library.Library$Added", "add result; the API sends its entry"),
             Map.entry("io.siggi.togethertunes.library.Library$ItemRow", "item lookup"),
             Map.entry("io.siggi.togethertunes.library.LibrarySync$Cursor", "the changes' paging position; sent as its string"),
+            Map.entry("io.siggi.togethertunes.library.LibrarySync$At", "where a sync stands (its version and read bound); internal"),
             Map.entry("io.siggi.togethertunes.library.ListSort", "a list's sort, parsed from query parameters"),
             Map.entry("io.siggi.togethertunes.library.ListSort$Key", "an ORDER BY key (SQL)"),
             Map.entry("io.siggi.togethertunes.library.Playlists$Edit", "PATCH body, parsed"),

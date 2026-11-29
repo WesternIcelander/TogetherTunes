@@ -29,13 +29,12 @@ import java.util.Objects;
  * item's; the user's {@code libraryVersion} is the largest of their entries', tombstones' and floor
  * (at least {@value #FIRST_VERSION}).
  *
- * <p>On SQLite every write is serialised, so versions become visible in order. On PostgreSQL the
- * counter is a sequence (no lock held until commit, so no writer waits on another for it): a change
- * whose transaction commits a moment after a later-numbered one was already read by a sync can be
- * missed by that sync (until the entry changes again or the app refetches); transactions here are
- * short, so the window is milliseconds. A lock held until commit would close it, but every item
- * update (ingest) and library write would then wait on one row, and could deadlock with the item
- * row locks the library writes take.
+ * <p>On SQLite every write is serialised, so versions become visible in order and a version is the
+ * counter's value. On PostgreSQL writers run concurrently (the counter is a sequence), so a change
+ * could become visible after a larger version was already served; there the versions are keyed by
+ * the writing transaction and capped at the reading snapshot's horizon ({@link SyncSql}), so a
+ * change that commits late is still reported by the next sync (a row the app already has may be
+ * sent again; its upsert is idempotent).
  */
 public final class LibrarySync {
     /** The smallest version; a {@code since} below it is unknown ({@code full: true}). */
@@ -46,15 +45,17 @@ public final class LibrarySync {
     /** How long a removal's tombstone is kept; a {@code since} older than the swept ones is answered with {@code full}. */
     public static final long REMOVALS_KEEP_MS = 90L * 24 * 60 * 60 * 1000;
 
-    /** An entry's version: the larger of the entry's own and its item's. */
-    private static final String EFFECTIVE = "(CASE WHEN i.sync_version > e.version THEN i.sync_version ELSE e.version END)";
-
     private final Database db;
     private final Clock clock;
+    private final SyncSql sql;
+    /** An entry's version: the larger of the entry's own and its item's. */
+    private final String effective;
 
     public LibrarySync(Database db, Clock clock) {
         this.db = Objects.requireNonNull(db);
         this.clock = Objects.requireNonNull(clock);
+        this.sql = SyncSql.of(db);
+        this.effective = sql.effectiveKey();
     }
 
     /**
@@ -70,32 +71,42 @@ public final class LibrarySync {
     /** The user's {@code libraryVersion}. */
     public long libraryVersion(String userId) throws SQLException {
         Objects.requireNonNull(userId);
-        return db.read(c -> libraryVersion(c, userId));
+        return db.read(c -> at(c, userId).version());
     }
 
-    private static long libraryVersion(Connection c, String userId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT"
-                + " (SELECT MAX(version) FROM library_entries WHERE user_id = ?),"
-                + " (SELECT MAX(i.sync_version) FROM library_entries e JOIN items i ON i.id = e.item_id"
+    /**
+     * Where a sync stands: {@code version}, the user's {@code libraryVersion}, and {@code upper},
+     * the largest key a {@code changes} read at this point can see (the version itself on SQLite).
+     */
+    private record At(long version, long upper) {
+    }
+
+    private At at(Connection c, String userId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT " + sql.horizon + ", " + sql.upper + ","
+                + " (SELECT MAX(" + sql.key("e") + ") FROM library_entries e WHERE e.user_id = ?),"
+                + " (SELECT MAX(" + sql.itemKey("i") + ") FROM library_entries e JOIN items i ON i.id = e.item_id"
                 + " WHERE e.user_id = ?),"
-                + " (SELECT MAX(version) FROM library_removals WHERE user_id = ?),"
-                + " (SELECT version FROM library_sync_floors WHERE user_id = ?)")) {
+                + " (SELECT MAX(" + sql.key("r") + ") FROM library_removals r WHERE r.user_id = ?),"
+                + " (SELECT " + sql.key("f") + " FROM library_sync_floors f WHERE f.user_id = ?)")) {
             for (int i = 1; i <= 4; i++) {
                 ps.setString(i, userId);
             }
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
+                long horizon = rs.getLong(1);
                 long v = FIRST_VERSION;
-                for (int i = 1; i <= 4; i++) {
+                for (int i = 3; i <= 6; i++) {
                     v = Math.max(v, rs.getLong(i));
                 }
-                return v;
+                long version = SyncSql.cap(v, horizon);
+                return new At(version, horizon > 0 ? rs.getLong(2) : version);
             }
         }
     }
 
-    private static long floor(Connection c, String userId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT version FROM library_sync_floors WHERE user_id = ?")) {
+    private long floor(Connection c, String userId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT " + sql.key("f")
+                + " FROM library_sync_floors f WHERE f.user_id = ?")) {
             ps.setString(1, userId);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? Math.max(FIRST_VERSION, rs.getLong(1)) : FIRST_VERSION;
@@ -120,25 +131,28 @@ public final class LibrarySync {
         }
         Cursor after = cursor == null ? null : Cursor.parse(cursor, since);
         return db.read(c -> {
-            long at = after != null ? after.at() : libraryVersion(c, userId);
+            // The version (and on PostgreSQL its horizon) first: whatever a later statement
+            // doesn't see is from a transaction at or above that horizon, so above the version.
+            At now = after != null ? new At(after.at(), after.upper()) : at(c, userId);
+            long at = now.version();
             if (since < floor(c, userId) || since > at) {
-                return new Changes(after != null ? at : libraryVersion(c, userId), true, null, null, null);
+                return new Changes(at, true, null, null, null);
             }
             // The columns of GET /api/library's entries (read by the same Library.entry), then the version.
-            StringBuilder sql = new StringBuilder("SELECT " + Library.ItemView.COLUMNS + ", e.added_at, e.via, "
-                    + EFFECTIVE + " FROM library_entries e JOIN items i ON i.id = e.item_id"
-                    + " WHERE e.user_id = ? AND " + EFFECTIVE + " > ? AND " + EFFECTIVE + " <= ?");
+            StringBuilder query = new StringBuilder("SELECT " + Library.ItemView.COLUMNS + ", e.added_at, e.via, "
+                    + effective + " FROM library_entries e JOIN items i ON i.id = e.item_id"
+                    + " WHERE e.user_id = ? AND " + effective + " > ? AND " + effective + " <= ?");
             if (after != null) {
-                sql.append(" AND (" + EFFECTIVE + " > ? OR (" + EFFECTIVE + " = ? AND e.item_id > ?))");
+                query.append(" AND (" + effective + " > ? OR (" + effective + " = ? AND e.item_id > ?))");
             }
-            sql.append(" ORDER BY " + EFFECTIVE + ", e.item_id LIMIT ").append(limit + 1);
+            query.append(" ORDER BY " + effective + ", e.item_id LIMIT ").append(limit + 1);
             List<Library.Entry> upserted = new ArrayList<>();
             long lastVersion = 0;
             String next = null;
-            try (PreparedStatement ps = c.prepareStatement(sql.toString())) {
+            try (PreparedStatement ps = c.prepareStatement(query.toString())) {
                 ps.setString(1, userId);
                 ps.setLong(2, since);
-                ps.setLong(3, at);
+                ps.setLong(3, now.upper());
                 if (after != null) {
                     ps.setLong(4, after.version());
                     ps.setLong(5, after.version());
@@ -148,7 +162,7 @@ public final class LibrarySync {
                     while (rs.next()) {
                         if (upserted.size() == limit) {
                             Library.Entry last = upserted.get(limit - 1);
-                            next = new Cursor(at, lastVersion, last.item().id()).toString();
+                            next = new Cursor(at, now.upper(), lastVersion, last.item().id()).toString();
                             break;
                         }
                         upserted.add(Library.entry(rs));
@@ -158,11 +172,13 @@ public final class LibrarySync {
             }
             List<String> removed = new ArrayList<>();
             if (after == null) {
-                try (PreparedStatement ps = c.prepareStatement("SELECT item_id FROM library_removals"
-                        + " WHERE user_id = ? AND version > ? AND version <= ? ORDER BY version, item_id")) {
+                String key = sql.key("r");
+                try (PreparedStatement ps = c.prepareStatement("SELECT r.item_id FROM library_removals r"
+                        + " WHERE r.user_id = ? AND " + key + " > ? AND " + key + " <= ?"
+                        + " ORDER BY " + key + ", r.item_id")) {
                     ps.setString(1, userId);
                     ps.setLong(2, since);
-                    ps.setLong(3, at);
+                    ps.setLong(3, now.upper());
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
                             removed.add(rs.getString(1));
@@ -175,18 +191,20 @@ public final class LibrarySync {
     }
 
     /**
-     * The paging position of {@link #changes}: the version the sync is computed at, and the last
-     * entry sent (its version and item id). Written {@code at_version_itemId}.
+     * The paging position of {@link #changes}: the version the sync is computed at, the largest key
+     * its first page could see (on SQLite the version itself), and the last entry sent (its key and
+     * item id). Written {@code at_upper_version_itemId}.
      */
-    private record Cursor(long at, long version, String itemId) {
+    private record Cursor(long at, long upper, long version, String itemId) {
         static Cursor parse(String s, long since) {
-            String[] parts = s.split("_", 3);
+            String[] parts = s.split("_", 4);
             try {
-                if (parts.length != 3 || !UuidV7.isValid(parts[2])) {
+                if (parts.length != 4 || !UuidV7.isValid(parts[3])) {
                     throw new NumberFormatException();
                 }
-                Cursor c = new Cursor(Long.parseLong(parts[0]), Long.parseLong(parts[1]), parts[2]);
-                if (c.version() <= since || c.version() > c.at()) {
+                Cursor c = new Cursor(Long.parseLong(parts[0]), Long.parseLong(parts[1]), Long.parseLong(parts[2]),
+                        parts[3]);
+                if (c.version() <= since || c.version() > c.upper() || c.at() > c.upper() || c.at() < since) {
                     throw new NumberFormatException();
                 }
                 return c;
@@ -197,7 +215,7 @@ public final class LibrarySync {
 
         @Override
         public String toString() {
-            return at + "_" + version + "_" + itemId;
+            return at + "_" + upper + "_" + version + "_" + itemId;
         }
     }
 
@@ -211,24 +229,28 @@ public final class LibrarySync {
     public int sweep() throws SQLException {
         long cutoff = EpochMs.now(clock) - REMOVALS_KEEP_MS;
         return db.write(c -> {
-            Map<String, Long> floors = new LinkedHashMap<>();
-            try (PreparedStatement ps = c.prepareStatement("SELECT user_id, MAX(version) FROM library_removals"
-                    + " WHERE removed_at < ? GROUP BY user_id")) {
+            // Per user, the newest swept version on both databases' terms (SyncSql).
+            Map<String, long[]> floors = new LinkedHashMap<>();
+            try (PreparedStatement ps = c.prepareStatement("SELECT user_id, MAX(version), MAX(sync_xid)"
+                    + " FROM library_removals WHERE removed_at < ? GROUP BY user_id")) {
                 ps.setLong(1, cutoff);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
-                        floors.put(rs.getString(1), rs.getLong(2));
+                        floors.put(rs.getString(1), new long[]{rs.getLong(2), rs.getLong(3)});
                     }
                 }
             }
             if (!floors.isEmpty()) {
-                try (PreparedStatement ps = c.prepareStatement("INSERT INTO library_sync_floors (user_id, version)"
-                        + " VALUES (?, ?) ON CONFLICT (user_id) DO UPDATE SET version = CASE"
-                        + " WHEN excluded.version > library_sync_floors.version THEN excluded.version"
-                        + " ELSE library_sync_floors.version END")) {
-                    for (Map.Entry<String, Long> f : floors.entrySet()) {
+                try (PreparedStatement ps = c.prepareStatement("INSERT INTO library_sync_floors"
+                        + " (user_id, version, sync_xid) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET"
+                        + " version = CASE WHEN excluded.version > library_sync_floors.version"
+                        + " THEN excluded.version ELSE library_sync_floors.version END,"
+                        + " sync_xid = CASE WHEN excluded.sync_xid > library_sync_floors.sync_xid"
+                        + " THEN excluded.sync_xid ELSE library_sync_floors.sync_xid END")) {
+                    for (Map.Entry<String, long[]> f : floors.entrySet()) {
                         ps.setString(1, f.getKey());
-                        ps.setLong(2, f.getValue());
+                        ps.setLong(2, f.getValue()[0]);
+                        ps.setLong(3, f.getValue()[1]);
                         ps.addBatch();
                     }
                     ps.executeBatch();
