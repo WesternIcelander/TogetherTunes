@@ -21,6 +21,17 @@ The M3 browser tests showed that WebKit (Safari, and every browser on iOS) is th
 - **Offline playlists.** The user marks playlists as available offline; the app downloads their items (by default `audio.m4a` only: small, the same for every item, and what audio-only mode plays; video per playlist as an option) and keeps the playlist in sync. With no connection, it plays from those copies with no server at all.
 - **Rooms from local copies.** In a room, the app needs only the timeline over the WebSocket. If the current (or next) item is stored locally and its file version matches, it plays the local copy in sync instead of streaming it, so joining a room costs almost no data.
 
+### Decisions (2026-11-29)
+
+- **Signed-in only:** no guests and no anonymous use in the app (see "Server answers" below).
+- **Offline use is in** (Siggi, via the `TTApp` session):
+  - Playlists can be made available offline.
+  - The app plays in **alone mode** with no connection to the server.
+  - It **caches** what plays and **pre-caches** upcoming queue entries.
+  - Media is kept in two stores on the device: **pinned** (offline items) and a **purgeable cache** the OS may clear.
+  - **Signing out deletes** that account's downloaded media.
+- **Server work this will need** (asked for by the `TTApp` session when its offline milestone comes up, not built yet): incremental library/playlist sync (a version per playlist or a "changed since" query; see "What the server must keep providing"), and **reporting plays made offline** later with the time they happened (a batched form of `POST /api/items/{id}/view` taking `playedAt`, so history and play counts stay right).
+
 ### When the app ships
 
 - **Drop the web client's iOS 15 syntax baseline** (Siggi, 2026-11-10): once iOS users have the app, the web UI no longer needs to support iOS 15 Safari. Remove the Safari 15.0 limits from CLAUDE.md (Frontend) and the matching checks in `WebBuildTest`, and raise `web/tsconfig.json`'s target. Remind Siggi of this when the app work starts.
@@ -122,7 +133,7 @@ Built 2026-11-29 ([auth.md](auth.md#app-login), routes in [api.md](api.md#app-lo
 - **Signed media URLs** for players that can't send headers (AVPlayer): in (2026-11-29), see [Signed media URLs](#signed-media-urls).
 - **Sign-out:** `POST /api/auth/logout` with the app's own bearer token revokes that token (`204`).
 - **Token lifetime:** a bearer token expires after **30 days without use** (sliding; each use moves it, written at most once a minute). The token response carries `expires_in` and `/api/server-info` `appLogin.tokenIdleSeconds`, so an offline app can warn before it has to send the user back to `/authorize`.
-- **Guests in the app:** open question for Siggi (joining public rooms as a guest without an account would need a guest token flow without the browser); not in v1 unless Siggi asks.
+- **Guests in the app:** **no** (Siggi, 2026-11-29): the app can't be used signed out, so there are no guests and no anonymous use in the app; joining a room in the app needs an account. (The web keeps its guests.)
 
 ### Signed media URLs
 
