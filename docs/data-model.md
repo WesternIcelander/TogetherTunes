@@ -57,6 +57,16 @@ oauth_codes(id PK, code_hash UNIQUE,        -- app login codes (auth.md#app-logi
       used_at NULL, session_id NULL)        -- single use; session_id: the bearer session its exchange made
                                             -- (a second use revokes it, RFC 6749 §4.1.2)
 
+oauth_device_codes(id PK,                   -- app login device codes (auth.md#app-login "Device code", RFC 8628; 0046)
+      device_code_hash UNIQUE,              -- SHA-256 of the device code only
+      user_code UNIQUE,                     -- 8 of BCDFGHJKLMNPQRSTVWXZ, stored without the dash
+      client_id, device_name,
+      created_at, expires_at,               -- valid 10 min; swept 10 min after expiry
+      interval_s, last_poll_at NULL,        -- polling interval (grown by slow_down), latest poll
+      user_id FK NULL ON DELETE CASCADE,    -- set with decision ('allow' | 'deny') and decided_at by /link
+      decision NULL, decided_at NULL,
+      used_at NULL, session_id NULL)        -- the one token it gave
+
 guests(id PK, kind TEXT,                    -- 'cookie' | 'ip'
       key_hash TEXT UNIQUE,                 -- SHA-256 of the cookie token, or of the normalised IP key
       ip_last TEXT NULL,                    -- last seen IP (visible to ip.view only)
@@ -260,7 +270,7 @@ A deleted account ([auth.md](auth.md#deleting-an-account)) keeps its `users` row
 
 | Table / column | On account deletion |
 |---|---|
-| `password_credentials`, `user_identities`, `user_roles`, `sessions` (incl. API tokens and app logins), `oauth_codes`, `user_settings` | deleted |
+| `password_credentials`, `user_identities`, `user_roles`, `sessions` (incl. API tokens and app logins), `oauth_codes`, `oauth_device_codes` (decided by them), `user_settings` | deleted |
 | `invites.created_by_user_id` | pending ones revoked (`revoked_at`); the rows stay, crediting "Deleted user" |
 | `invites.used_by_user_id` | kept |
 | `library_entries`, `playlists` (with Liked Songs) and their `playlist_entries` | deleted; their items get `last_referenced_at` = now (the retention clock starts) |

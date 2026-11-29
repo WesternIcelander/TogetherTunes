@@ -39,18 +39,19 @@ The M3 browser tests showed that WebKit (Safari, and every browser on iOS) is th
 - **Playlist change tracking:** playlists (and libraries) should be syncable incrementally, e.g. a version per playlist or a "changed since" query, so an app need not refetch a 500-entry playlist to learn that nothing changed.
 - **Purging is server-side only:** retention deletes the server's files; nothing may assume no copies exist elsewhere. A purged item keeps its id, so a device copy stays linked to it.
 - **Bearer-authenticated WebSockets without `Origin`:** keep accepting an upgrade with no `Origin` header and no cookie, authenticated by the first `{type:"auth"}` message ([auth.md](auth.md)); the Origin check exists to protect cookies, which native apps don't send.
-- **Login for apps:** designed in [auth.md](auth.md#app-login) (2026-11-29): authorization code with PKCE in the system browser (built, see [Logging in](#logging-in)), plus a device code fallback.
+- **Login for apps:** designed in [auth.md](auth.md#app-login) (2026-11-29): authorization code with PKCE in the system browser (built, see [Logging in](#logging-in)), plus a device code fallback (built, same section).
 - **Item data for local playback:** whatever the web client needs to play a file correctly (e.g. `originalGainDb`, `presentAsAudio`, durations) must stay in the API, so an app can play its own copy the same way.
 
 ### Logging in
 
-Built 2026-11-29 ([auth.md](auth.md#app-login), routes in [api.md](api.md#app-login)): authorization code with PKCE (RFC 7636, S256 only) in the system browser. The device code fallback comes in the next step.
+Built 2026-11-29 ([auth.md](auth.md#app-login), routes in [api.md](api.md#app-login)): authorization code with PKCE (RFC 7636, S256 only) in the system browser. The device code fallback (RFC 8628) is at the end of this section.
 
 1. **Check the server:** `GET {url}/api/server-info` (no auth):
    ```json
    {"name": "TogetherTunes", "version": "1.0-SNAPSHOT", "apiVersion": 1,
     "publicBaseUrl": "https://tunes.example", "iconUrl": "https://tunes.example/img/logo128.png",
     "appLogin": {"authorize": "https://tunes.example/authorize", "token": "https://tunes.example/api/oauth/token",
+                 "deviceAuthorization": "https://tunes.example/api/oauth/device",
                  "scheme": "togethertunes", "tokenIdleSeconds": 2592000}}
    ```
    Use `publicBaseUrl` from here on if it differs from what the user typed.
@@ -82,6 +83,38 @@ Built 2026-11-29 ([auth.md](auth.md#app-login), routes in [api.md](api.md#app-lo
    `user` is exactly `GET /api/me`. Errors: `{"error": "invalid_grant", "error_description": "…"}` (`400 invalid_request`, `400 invalid_grant`, `400 unsupported_grant_type`, `401 invalid_client`). Using a code twice fails and revokes the token the first use gave, so never retry a successful exchange.
 6. **Use the token:** `Authorization: Bearer <access_token>` on the API and `/media/**`; on the WebSocket send `{"type": "auth", "token": "<access_token>"}` first. It expires after `expires_in` seconds **without use** (sliding; each use extends it). A `401` means it was revoked or expired: start again at step 2.
 7. **Sign out:** `POST /api/auth/logout` with the token → `204`; it revokes exactly that token.
+
+**Device code** (for devices where the system browser is awkward: a headset, a TV, a desktop app over SSH, a phone whose browser isn't signed in). Steps 1, 6 and 7 are the same.
+
+1. **Ask for a code** (no cookies, no Origin; JSON works too):
+   ```
+   POST https://tunes.example/api/oauth/device
+   Content-Type: application/x-www-form-urlencoded
+
+   client_id=togethertunes-app&device_name=Living%20room%20TV
+   ```
+   → `200`, `Cache-Control: no-store`:
+   ```json
+   {"device_code": "<43 characters>", "user_code": "BCDF-GHJK",
+    "verification_uri": "https://tunes.example/link",
+    "verification_uri_complete": "https://tunes.example/link?code=BCDF-GHJK",
+    "expires_in": 600, "interval": 5}
+   ```
+   Keep `device_code` secret. Errors as the token endpoint's (`401 invalid_client`, `400 invalid_request`).
+2. **Show** the user code and `verification_uri` (and/or a QR code of `verification_uri_complete`): "On any device, open tunes.example/link and enter BCDF-GHJK". The user signs in there if needed, enters the code (case and dashes don't matter), checks that the code matches and taps **Allow**.
+3. **Poll** every `interval` seconds (wait before the first poll too):
+   ```
+   POST https://tunes.example/api/oauth/token
+   Content-Type: application/x-www-form-urlencoded
+
+   grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&device_code=<device_code>&client_id=togethertunes-app
+   ```
+   - `400 {"error": "authorization_pending"}`: not yet; keep polling.
+   - `400 {"error": "slow_down"}`: polled too soon; add 5 s to the interval for this and every later poll.
+   - `400 {"error": "access_denied"}`: the user tapped Deny; stop.
+   - `400 {"error": "expired_token"}`: the 10 minutes are over; start again at 1.
+   - `400 {"error": "invalid_grant"}`: the code is unknown or used already, or the account is disabled; start again.
+   - `200`: the same token response as step 5 above (`access_token`, `token_type`, `expires_in`, `user`). A device code gives one token only.
 
 ### Server answers for the apps (2026-11-29)
 
