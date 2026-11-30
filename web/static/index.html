@@ -100,23 +100,23 @@
             <div id="np-artist" class="muted m-np-artist"></div>
           </div>
           <button type="button" id="np-heart" class="icon heart m-np-heart" title="Add to Liked Songs"
-                  aria-label="Like" aria-pressed="false" hidden>♡</button>
+                  aria-label="Like" aria-pressed="false" hidden><span class="ic ic-heart_empty" aria-hidden="true"></span></button>
           <button type="button" id="np-more" class="icon m-np-more" title="More" aria-label="More" aria-haspopup="true"
-                  aria-expanded="false">⋯</button>
+                  aria-expanded="false"><span class="ic ic-more" aria-hidden="true"></span></button>
         </div>
         <input type="range" id="np-seek" class="m-np-seek" min="0" max="1" step="1000" value="0" aria-label="Position">
         <div class="m-np-times small num"><span id="np-pos">0:00</span><span id="np-dur">0:00</span></div>
         <div class="m-np-buttons">
-          <button type="button" id="np-prev" class="icon" title="Previous" aria-label="Previous">⏮</button>
-          <button type="button" id="np-play" class="icon m-np-play" title="Play" aria-label="Play">▶</button>
-          <button type="button" id="np-next" class="icon" title="Next" aria-label="Next">⏭</button>
+          <button type="button" id="np-prev" class="icon" title="Previous" aria-label="Previous"><span class="ic ic-prev" aria-hidden="true"></span></button>
+          <button type="button" id="np-play" class="icon m-np-play" title="Play" aria-label="Play"><span class="ic ic-play" aria-hidden="true"></span></button>
+          <button type="button" id="np-next" class="icon" title="Next" aria-label="Next"><span class="ic ic-next" aria-hidden="true"></span></button>
         </div>
       </section>
     </aside>
   </div>
   <footer id="player-bar" class="player-bar" aria-label="Player" hidden>
     <div class="pb-now">
-      <div id="pb-cover" class="cover pb-cover cover-none" aria-hidden="true"></div>
+      <div id="pb-cover" class="cover pb-cover cover-none cover-music" aria-hidden="true"></div>
       <div class="pb-text">
         <a id="pb-title" class="pb-title" href="#">Nothing playing</a>
         <div id="pb-artist" class="muted small pb-artist"></div>
@@ -124,11 +124,11 @@
     </div>
     <div class="pb-middle">
       <div class="pb-buttons">
-        <button type="button" id="pb-prev" class="icon" title="Previous" aria-label="Previous">⏮</button>
-        <button type="button" id="pb-play" class="icon pb-play" title="Play" aria-label="Play">▶</button>
-        <button type="button" id="pb-next" class="icon" title="Next" aria-label="Next">⏭</button>
-        <button type="button" id="pb-mute-big" class="icon" title="Mute" aria-label="Mute" hidden>🔊</button>
-        <button type="button" id="pb-heart" class="icon heart" title="Like" aria-label="Like" aria-pressed="false">♡</button>
+        <button type="button" id="pb-prev" class="icon" title="Previous" aria-label="Previous"><span class="ic ic-prev" aria-hidden="true"></span></button>
+        <button type="button" id="pb-play" class="icon pb-play" title="Play" aria-label="Play"><span class="ic ic-play" aria-hidden="true"></span></button>
+        <button type="button" id="pb-next" class="icon" title="Next" aria-label="Next"><span class="ic ic-next" aria-hidden="true"></span></button>
+        <button type="button" id="pb-mute-big" class="icon" title="Mute" aria-label="Mute" hidden><span class="ic ic-speaker" aria-hidden="true"></span></button>
+        <button type="button" id="pb-heart" class="icon heart" title="Like" aria-label="Like" aria-pressed="false"><span class="ic ic-heart_empty" aria-hidden="true"></span></button>
       </div>
       <div class="pb-seek">
         <span id="pb-pos" class="small num">0:00</span>
@@ -137,14 +137,14 @@
       </div>
     </div>
     <div class="pb-right">
-      <button type="button" id="pb-mute" class="icon" title="Mute (right-click for more)" aria-label="Mute">🔊</button>
+      <button type="button" id="pb-mute" class="icon" title="Mute (right-click for more)" aria-label="Mute"><span class="ic ic-speaker" aria-hidden="true"></span></button>
       <div id="pb-mute-menu" class="menu" role="menu" hidden>
         <button type="button" role="menuitem" id="pb-mute-player">Mute player</button>
         <button type="button" role="menuitem" id="pb-mute-song">Mute only until end of song</button>
       </div>
       <input type="range" id="pb-volume" min="0" max="100" step="1" value="100" aria-label="Volume">
       <button type="button" id="pb-menu-button" class="icon" title="More" aria-label="More" aria-haspopup="true"
-              aria-expanded="false">⋯</button>
+              aria-expanded="false"><span class="ic ic-more" aria-hidden="true"></span></button>
       <div id="pb-menu" class="menu" role="menu" hidden>
         <label role="menuitemcheckbox"><input type="checkbox" id="pb-audio-only"> Audio Only</label>
         <label role="menuitemcheckbox"><input type="checkbox" id="pb-requests-only"> Requests-only mode</label>
@@ -800,7 +800,7 @@
     <!-- All My Songs, Movies, Shows, Videos, Uncategorized Items, Liked Songs, search results or one playlist
          (libview.ts picks by the path). -->
     <header class="list-head">
-      <div id="list-cover" class="cover list-cover cover-none" aria-hidden="true"></div>
+      <div id="list-cover" class="cover list-cover cover-none cover-music" aria-hidden="true"></div>
       <div class="list-head-text">
         <h1 id="list-title">Library</h1>
         <p id="list-summary" class="muted"></p>

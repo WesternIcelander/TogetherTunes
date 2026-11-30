@@ -1,6 +1,7 @@
 // Small DOM helpers shared by the library, item and playlist pages. Text is always set as text,
 // never parsed as HTML.
 
+import { iconClass, type IconName } from "./icons.js";
 import { LINK_ATTRIBUTES, linkParts } from "./linkify.js";
 
 export type Child = Node | string | null | undefined | false;
@@ -25,6 +26,19 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<
     el.append(child);
   }
   return el;
+}
+
+/** One of Siggi's icons (icons.ts): a span drawn in the text colour by a CSS mask, hidden from screen readers. */
+export function icon(name: IconName, extraClass?: string): HTMLSpanElement {
+  return h("span", { class: iconClass(name) + (extraClass !== undefined ? " " + extraClass : ""), "aria-hidden": "true" });
+}
+
+/** Shows `name` as `el`'s only content (a button's icon); its title and aria-label stay as they are. */
+export function setIcon(el: HTMLElement, name: IconName): void {
+  const cls = iconClass(name);
+  const current = el.firstElementChild;
+  if (el.childNodes.length === 1 && current !== null && current.className === cls) return;
+  el.replaceChildren(icon(name));
 }
 
 /**

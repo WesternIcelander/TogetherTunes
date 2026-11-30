@@ -974,9 +974,11 @@ a.side-link[aria-current="page"] {
 }
 
 .autoplay-dot {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
   width: 0.8rem;
   font-size: 0.7rem;
+  --ic-size: 0.6rem;
 }
 
 .side-others {
@@ -1196,7 +1198,14 @@ body.now-view-open .app-video .room-player video[hidden] {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.2rem;
+  gap: 0;
+}
+
+/* The bar's icons are --pb-ic; the play / pause icon (its own circle, its shape 100 of 256 units tall)
+   is 2.56 times that, so its shape is as tall as prev / next's (Siggi). */
+.player-bar {
+  --pb-ic: 1rem;
+  --ic-size: var(--pb-ic);
 }
 
 .pb-buttons {
@@ -1211,6 +1220,9 @@ body.now-view-open .app-video .room-player video[hidden] {
 
 .pb-buttons button.icon,
 .pb-right button.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 1.2rem;
   background: none;
   border: none;
@@ -1218,11 +1230,10 @@ body.now-view-open .app-video .room-player video[hidden] {
   cursor: pointer;
 }
 
-.pb-play {
-  border: 2px solid currentColor !important;
-  border-radius: 50%;
-  width: 2.4rem;
-  height: 2.4rem;
+.player-bar button.pb-play {
+  --ic-size: calc(2.56 * var(--pb-ic));
+  padding: 0;
+  min-width: 0;
 }
 
 .pb-seek {
@@ -2237,8 +2248,16 @@ table.songs tbody tr {
     font-size: 1.05rem;
   }
 
+  /* The Now Playing pane's icons are --np-ic; play / pause 2.56 times that (as in the player bar). */
+  .m-np {
+    --np-ic: 1.5rem;
+    --ic-size: var(--np-ic);
+  }
+
   button.m-np-heart,
   button.m-np-more {
+    display: inline-flex;
+    align-items: center;
     flex: none;
     font-size: 1.6rem;
     background: none;
@@ -2275,6 +2294,9 @@ table.songs tbody tr {
   }
 
   .m-np-buttons button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     font-size: 1.8rem;
     background: none;
     border: none;
@@ -2288,13 +2310,9 @@ table.songs tbody tr {
   }
 
   .m-np-buttons button.m-np-play {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 4rem;
-    height: 4rem;
-    border: 2px solid currentColor;
-    border-radius: 50%;
+    --ic-size: calc(2.56 * var(--np-ic));
+    padding: 0;
+    min-width: 0;
   }
 
   body[data-m-pane="now"] .player-bar {
@@ -2396,6 +2414,10 @@ table.songs tbody tr {
     color: var(--link-current);
   }
 
+  .m-tabs {
+    --ic-size: 1.5rem;
+  }
+
   .m-tab-icon {
     font-size: 1.2rem;
   }
@@ -2433,9 +2455,12 @@ table.songs tbody tr {
     display: none;
   }
 
-  .pb-play {
-    width: 2.2rem;
-    height: 2.2rem;
+  .player-bar button.icon {
+    padding: 0 0.25rem;
+  }
+
+  .player-bar button.pb-play {
+    padding: 0;
   }
 
   body.has-player-bar,
@@ -2528,6 +2553,10 @@ table.songs tbody tr {
     font-size: 0.9rem;
   }
 
+  .m-np {
+    --np-ic: 1.1rem;
+  }
+
   button.m-np-heart,
   button.m-np-more {
     font-size: 1.3rem;
@@ -2546,10 +2575,6 @@ table.songs tbody tr {
     font-size: 1.4rem;
   }
 
-  .m-np-buttons button.m-np-play {
-    width: 2.75rem;
-    height: 2.75rem;
-  }
 }
 
 /* ------------------------------------------------------------------ drag and drop (dnd.ts, docs/ui.md#library-rules) */
@@ -3276,4 +3301,164 @@ img.authorize-avatar-img,
 input.link-code {
   text-transform: uppercase;
   max-width: 12rem;
+}
+
+/* ------------------------------------------------------------------ icons and missing covers (icons.ts) */
+
+/* Siggi's icons (img/icons/*.svg, 256×256 black shapes) are drawn in the text colour through a mask, so
+   they follow the theme, hover, disabled and accent colours (the liked heart) with one file each. Their
+   size is --ic-size (a place sets it), else a little larger than the text. -webkit-mask-*: Safari 15. */
+.ic {
+  display: inline-block;
+  flex: none;
+  width: var(--ic-size, 1.2em);
+  height: var(--ic-size, 1.2em);
+  vertical-align: middle;
+  background-color: currentColor;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+.ic-play {
+  -webkit-mask-image: url("/img/icons/play.svg");
+  mask-image: url("/img/icons/play.svg");
+}
+
+.ic-pause {
+  -webkit-mask-image: url("/img/icons/pause.svg");
+  mask-image: url("/img/icons/pause.svg");
+}
+
+.ic-stop {
+  -webkit-mask-image: url("/img/icons/stop.svg");
+  mask-image: url("/img/icons/stop.svg");
+}
+
+.ic-prev {
+  -webkit-mask-image: url("/img/icons/prev.svg");
+  mask-image: url("/img/icons/prev.svg");
+}
+
+.ic-next {
+  -webkit-mask-image: url("/img/icons/next.svg");
+  mask-image: url("/img/icons/next.svg");
+}
+
+.ic-heart_empty {
+  -webkit-mask-image: url("/img/icons/heart_empty.svg");
+  mask-image: url("/img/icons/heart_empty.svg");
+}
+
+.ic-heart_full {
+  -webkit-mask-image: url("/img/icons/heart_full.svg");
+  mask-image: url("/img/icons/heart_full.svg");
+}
+
+.ic-speaker {
+  -webkit-mask-image: url("/img/icons/speaker.svg");
+  mask-image: url("/img/icons/speaker.svg");
+}
+
+.ic-speaker_mute {
+  -webkit-mask-image: url("/img/icons/speaker_mute.svg");
+  mask-image: url("/img/icons/speaker_mute.svg");
+}
+
+.ic-upvote {
+  -webkit-mask-image: url("/img/icons/upvote.svg");
+  mask-image: url("/img/icons/upvote.svg");
+}
+
+.ic-delete {
+  -webkit-mask-image: url("/img/icons/delete.svg");
+  mask-image: url("/img/icons/delete.svg");
+}
+
+.ic-skip {
+  -webkit-mask-image: url("/img/icons/skip.svg");
+  mask-image: url("/img/icons/skip.svg");
+}
+
+.ic-more {
+  -webkit-mask-image: url("/img/icons/more.svg");
+  mask-image: url("/img/icons/more.svg");
+}
+
+.ic-edit {
+  -webkit-mask-image: url("/img/icons/edit.svg");
+  mask-image: url("/img/icons/edit.svg");
+}
+
+.ic-autoplayon {
+  -webkit-mask-image: url("/img/icons/autoplayon.svg");
+  mask-image: url("/img/icons/autoplayon.svg");
+}
+
+.ic-autoplayoff {
+  -webkit-mask-image: url("/img/icons/autoplayoff.svg");
+  mask-image: url("/img/icons/autoplayoff.svg");
+}
+
+.ic-library {
+  -webkit-mask-image: url("/img/icons/library.svg");
+  mask-image: url("/img/icons/library.svg");
+}
+
+.ic-nowplaying {
+  -webkit-mask-image: url("/img/icons/nowplaying.svg");
+  mask-image: url("/img/icons/nowplaying.svg");
+}
+
+.ic-room {
+  -webkit-mask-image: url("/img/icons/room.svg");
+  mask-image: url("/img/icons/room.svg");
+}
+
+.ic-search {
+  -webkit-mask-image: url("/img/icons/search.svg");
+  mask-image: url("/img/icons/search.svg");
+}
+
+/* A missing cover: the grey square shows a picture by media type (icons.ts coverKind), its light or dark
+   version by the effective theme (data-theme, else the system's), switching live. */
+:root {
+  --cover-music: url("/img/cover/music-light.png");
+  --cover-musicvideo: url("/img/cover/musicvideo-light.png");
+  --cover-video: url("/img/cover/video-light.png");
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --cover-music: url("/img/cover/music-dark.png");
+    --cover-musicvideo: url("/img/cover/musicvideo-dark.png");
+    --cover-video: url("/img/cover/video-dark.png");
+  }
+}
+
+:root[data-theme="dark"] {
+  --cover-music: url("/img/cover/music-dark.png");
+  --cover-musicvideo: url("/img/cover/musicvideo-dark.png");
+  --cover-video: url("/img/cover/video-dark.png");
+}
+
+.cover.cover-none {
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+
+.cover.cover-music {
+  background-image: var(--cover-music);
+}
+
+.cover.cover-musicvideo {
+  background-image: var(--cover-musicvideo);
+}
+
+.cover.cover-video {
+  background-image: var(--cover-video);
 }

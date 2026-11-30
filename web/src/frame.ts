@@ -33,7 +33,8 @@ import { draggable, dropZone } from "./dnd.js";
 import { draggedKeys, libraryAccepts, libraryTargetOf, moveIsNoop, playlistDrop, playlistOrderBody, queueDrop,
   queueExternalDrop, queueShowsPosition, type DragPayload, type LibraryTarget, type QueueSection } from "./dragdrop.js";
 import { dropFiles, dropFilesInLibrary, dropFilesOnQueue } from "./filedrop.js";
-import { formatDuration, h } from "./dom.js";
+import { formatDuration, h, icon, setIcon } from "./dom.js";
+import { autoplayIcon, coverNoneClass, heartIcon, playIcon, speakerIcon, type IconName } from "./icons.js";
 import { ingestText } from "./jobtext.js";
 import { itemPath, type Page, type Playlist } from "./media.js";
 import { isPane, MINI_BAR_CONTROLS, MOBILE_QUERY, MOBILE_TABS, mobileBack, mobileTab, nowPlayerSize, PANE_TITLES,
@@ -89,20 +90,19 @@ function byId<T extends HTMLElement = HTMLElement>(id: string): T {
   return el as T;
 }
 
-function cover(item: { id: string; coverUrl?: string } | undefined, className: string): HTMLElement {
+function cover(item: { id: string; coverUrl?: string; mediaType?: string } | undefined, className: string): HTMLElement {
   if (item === undefined || item.coverUrl === undefined) {
-    return h("div", { class: className + " cover-none", "aria-hidden": "true" });
+    return h("div", { class: className + " " + coverNoneClass(item?.mediaType), "aria-hidden": "true" });
   }
   return h("img", { class: className, src: item.coverUrl, alt: "", loading: "lazy" });
 }
 
-/** The bottom tabs' icons (mobile). */
-const TAB_ICONS: Readonly<Record<MobileTab, string>> = {
-  library: "♫",
-  now: "▶",
-  room: "👥",
-  search: "🔍",
-  account: "👤",
+/** The bottom tabs' icons (mobile); the Account tab shows the person's picture or letter instead. */
+const TAB_ICONS: Readonly<Record<Exclude<MobileTab, "account">, IconName>> = {
+  library: "library",
+  now: "nowplaying",
+  room: "room",
+  search: "search",
 };
 
 /** What the shell offers the frame. */
@@ -266,7 +266,8 @@ export class Frame {
       return avatarElement({ kind: "user", id: me.id, name: me.name, avatarUrl: me.avatarUrl }, "m-tab-icon");
     }
     if (me?.kind === "guest") return avatarPlaceholder({ kind: "guest", id: me.id, name: me.name }, "m-tab-icon");
-    return h("span", { class: "m-tab-icon", "aria-hidden": "true", text: TAB_ICONS.account });
+    // Not signed in: a plain grey circle (no name, so no letter).
+    return avatarPlaceholder({ kind: "user", id: "", deleted: true }, "m-tab-icon");
   }
 
   #drawAccountTab(): void {
@@ -278,8 +279,7 @@ export class Frame {
     const tabs = byId("m-tabs");
     for (const t of MOBILE_TABS) {
       const b = h("button", { type: "button", "data-m-tab": t.tab },
-        t.tab === "account" ? this.#accountTabIcon()
-          : h("span", { class: "m-tab-icon", "aria-hidden": "true", text: TAB_ICONS[t.tab] }),
+        t.tab === "account" ? this.#accountTabIcon() : icon(TAB_ICONS[t.tab], "m-tab-icon"),
         h("span", { class: "m-tab-label", text: t.label }));
       b.addEventListener("click", () => this.#tapTab(t.tab));
       tabs.append(b);
@@ -689,7 +689,7 @@ export class Frame {
       for (const o of others) {
         ul.append(h("li", {},
           h("a", { class: "side-link", href: playlistPath(o.id) + "?room=" + encodeURIComponent(room.id()) },
-            h("span", { class: "autoplay-dot on", "aria-hidden": "true", text: "●" }), o.name,
+            h("span", { class: "autoplay-dot on", "aria-hidden": "true" }, icon(autoplayIcon(true))), o.name,
             h("span", { class: "muted small", text: " · " + o.owner }))));
       }
       parts.push(h("section", { class: "side-others" }, h("h3", { text: "Autoplay from others" }), ul));
@@ -710,8 +710,8 @@ export class Frame {
     const a = h("a", { class: "side-link grow", href, "data-playlist": p.id,
       title: roomOpen ? (dot ? "Selected for autoplay in this room. " : "")
         + "Double-click: the only one for autoplay; Ctrl/Cmd-click: toggle for autoplay" : "" }, name);
-    const dotEl = h(roomOpen ? "button" : "span", { class: "autoplay-dot" + (dot ? " on" : "") + (roomOpen ? " dot-button" : ""),
-      text: dot ? "●" : roomOpen ? "○" : "" });
+    const dotEl = h(roomOpen ? "button" : "span", { class: "autoplay-dot" + (dot ? " on" : "") + (roomOpen ? " dot-button" : "") },
+      dot || roomOpen ? icon(autoplayIcon(dot)) : null);
     if (roomOpen) {
       dotEl.setAttribute("type", "button");
       dotEl.setAttribute("aria-pressed", dot ? "true" : "false");
@@ -737,8 +737,8 @@ export class Frame {
       void this.#autoplay(p.id, "only");
     });
     const row = h(tag, { class: "playlist-row" }, dotEl, a);
-    const more = h("button", { type: "button", class: "icon playlist-more m-only", text: "⋯",
-      title: "More for " + name, "aria-label": "More for " + name, "aria-haspopup": "true" });
+    const more = h("button", { type: "button", class: "icon playlist-more m-only",
+      title: "More for " + name, "aria-label": "More for " + name, "aria-haspopup": "true" }, icon("more"));
     const menu = (anchor: HTMLElement): void => this.#openPlaylistMenu(p, dot, anchor);
     more.addEventListener("click", () => menu(more));
     // Touch: a long press toggles the playlist for autoplay in the current room (docs/ui.md); the
@@ -1008,12 +1008,19 @@ export class Frame {
     return b;
   }
 
+  /** A button showing one of the icons (icons.ts) that sends `msg`; `title` is its tooltip and label. */
+  #iconButton(room: ShellRoom, name: IconName, title: string, msg: Record<string, unknown>): HTMLButtonElement {
+    const b = h("button", { type: "button", class: "icon", title, "aria-label": title }, icon(name));
+    b.addEventListener("click", () => this.#act(room, msg));
+    return b;
+  }
+
   #heart(itemId: string): HTMLButtonElement | null {
     if (!canHeart(this.#me?.kind ?? "anonymous")) return null;
     const liked = this.#likes[itemId];
     const b = h("button", { type: "button", class: "icon heart" + (liked === true ? " on" : ""),
-      text: liked === true ? "♥" : "♡", title: liked === true ? "Remove from Liked Songs" : "Add to Liked Songs",
-      "aria-pressed": liked === true ? "true" : "false", "data-heart": itemId });
+      title: liked === true ? "Remove from Liked Songs" : "Add to Liked Songs",
+      "aria-pressed": liked === true ? "true" : "false", "data-heart": itemId }, icon(heartIcon(liked === true)));
     b.addEventListener("click", () => { void this.#toggleLike(itemId); });
     if (liked === undefined) void this.#loadLike(itemId);
     return b;
@@ -1054,14 +1061,14 @@ export class Frame {
     const liked = this.#likes[itemId] === true;
     document.querySelectorAll<HTMLButtonElement>("[data-heart]").forEach((b) => {
       if (b.dataset["heart"] !== itemId) return;
-      b.textContent = liked ? "♥" : "♡";
+      setIcon(b, heartIcon(liked));
       b.classList.toggle("on", liked);
       b.setAttribute("aria-pressed", liked ? "true" : "false");
       b.title = liked ? "Remove from Liked Songs" : "Add to Liked Songs";
     });
     const pb = byId<HTMLButtonElement>("pb-heart");
     if (pb.dataset["item"] === itemId) {
-      pb.textContent = liked ? "♥" : "♡";
+      setIcon(pb, heartIcon(liked));
       pb.classList.toggle("on", liked);
       pb.setAttribute("aria-pressed", liked ? "true" : "false");
     }
@@ -1096,23 +1103,23 @@ export class Frame {
         actions.append(this.#actButton(room, "Accept", "Accept", { type: "suggest.accept", entryId: e.entryId }, "small"),
           this.#actButton(room, "Reject", "Reject", { type: "suggest.reject", entryId: e.entryId }, "small"));
       } else if (b.remove) {
-        actions.append(this.#actButton(room, "×", "Withdraw", { type: "queue.remove", entryId: e.entryId }));
+        actions.append(this.#iconButton(room, "delete", "Withdraw", { type: "queue.remove", entryId: e.entryId }));
       }
     } else {
       if (b.vote) {
         const voted = e.yourVote === 1;
         const up = h("button", { type: "button", class: "icon vote" + (voted ? " voted" : ""),
           title: voted ? "Take back your vote" : "Vote up", "aria-pressed": voted ? "true" : "false" },
-          h("span", { class: "num", text: String(e.votes) }), " ↑");
+          h("span", { class: "num", text: String(e.votes) }), " ", icon("upvote"));
         up.disabled = !b.canVote;
         up.addEventListener("click", () => this.#act(room, { type: "vote", entryId: e.entryId, value: voted ? 0 : 1 }));
         actions.append(up);
       }
       if (b.request) {
-        actions.append(this.#actButton(room, "↑", "Request it (moves it to Requests)",
+        actions.append(this.#iconButton(room, "upvote", "Request it (moves it to Requests)",
           { type: "queue.request", entryId: e.entryId }));
       }
-      if (b.remove) actions.append(this.#actButton(room, "×", "Remove", { type: "queue.remove", entryId: e.entryId }));
+      if (b.remove) actions.append(this.#iconButton(room, "delete", "Remove", { type: "queue.remove", entryId: e.entryId }));
     }
     const li = h("li", { class: "entry" + (e.pinned ? " pinned" : ""), "data-entry": e.entryId },
       cover(e.item, "cover entry-cover"),
@@ -1253,8 +1260,8 @@ export class Frame {
    */
   #entryMenuButton(li: HTMLElement, actions: HTMLElement, title: string, menu: () => EntryAction[],
       run: (a: EntryAction) => void): void {
-    const more = h("button", { type: "button", class: "icon entry-more", text: "⋯", title: "More",
-      "aria-label": "More for " + title, "aria-haspopup": "true" });
+    const more = h("button", { type: "button", class: "icon entry-more", title: "More",
+      "aria-label": "More for " + title, "aria-haspopup": "true" }, icon("more"));
     const open = (anchor: HTMLElement): void => {
       openMenu(anchor, menu().map((a) => ({ label: ENTRY_ACTION_LABELS[a], action: () => run(a) })), title);
     };
@@ -1283,7 +1290,7 @@ export class Frame {
     const actions = h("span", { class: "entry-actions" });
     const heart = this.#heart(c.item.id);
     if (heart !== null) actions.append(heart);
-    if (canSkipNow(s.room.you)) actions.append(this.#actButton(room, "×", "Skip", { type: "next" }));
+    if (canSkipNow(s.room.you)) actions.append(this.#iconButton(room, "skip", "Skip", { type: "next" }));
     const li = h("li", { class: "entry now-entry" },
       cover(c.item, "cover entry-cover"),
       h("div", { class: "grow" }, this.#entryText(c.item), this.#statusLine(room, c, false)),
@@ -1477,8 +1484,8 @@ export class Frame {
         h("div", { class: "grow" }, actorLabel(p.actor), h("div", { class: "muted small", text: personModeText(p) })));
       // ⋯ when the menu can have anything (the target's room role is looked up when it opens).
       if (personActions(viewer, p, "member").length > 0 || personActions(viewer, p, "moderator").length > 0) {
-        const more = h("button", { type: "button", class: "icon person-more", text: "⋯",
-          title: "Moderate " + p.actor.name, "aria-label": "Moderate " + p.actor.name, "aria-haspopup": "true" });
+        const more = h("button", { type: "button", class: "icon person-more",
+          title: "Moderate " + p.actor.name, "aria-label": "Moderate " + p.actor.name, "aria-haspopup": "true" }, icon("more"));
         more.addEventListener("click", (ev) => {
           ev.stopPropagation();
           void this.#openPersonMenu(room, p, more);
@@ -1777,7 +1784,7 @@ export class Frame {
       title.textContent = room === undefined ? "Not in a room" : room.stopped() ?? "Nothing playing";
       title.href = room === undefined ? "/rooms/" : room.path();
       artist.textContent = room === undefined ? "Join a room from the Rooms tab" : room.name();
-      coverEl.replaceWith(h("div", { id: "pb-cover", class: "cover pb-cover cover-none", "aria-hidden": "true" }));
+      coverEl.replaceWith(h("div", { id: "pb-cover", class: "cover pb-cover " + coverNoneClass(undefined), "aria-hidden": "true" }));
     } else {
       title.textContent = c.item.title ?? "(unknown item)";
       title.href = itemPath(c.item.id);
@@ -1798,7 +1805,7 @@ export class Frame {
     byId("pb-mute-big").hidden = controls || room === undefined;
     const play = byId("pb-play");
     const playing = s?.timeline.state === "playing";
-    play.textContent = playing ? "⏸" : "▶";
+    setIcon(play, playIcon(playing));
     play.title = playing ? "Pause" : "Play";
     play.setAttribute("aria-label", play.title);
     const seek = byId<HTMLInputElement>("pb-seek");
@@ -1810,7 +1817,7 @@ export class Frame {
       heart.dataset["item"] = c.item.id;
       const liked = this.#likes[c.item.id];
       if (liked === undefined) void this.#loadLike(c.item.id);
-      heart.textContent = liked === true ? "♥" : "♡";
+      setIcon(heart, heartIcon(liked === true));
       heart.classList.toggle("on", liked === true);
       heart.setAttribute("aria-pressed", liked === true ? "true" : "false");
     }
@@ -1818,7 +1825,7 @@ export class Frame {
     const muted = this.#mute.muted;
     for (const id of ["pb-mute", "pb-mute-big"]) {
       const b = byId(id);
-      b.textContent = muted ? "🔇" : "🔊";
+      setIcon(b, speakerIcon(muted));
       b.classList.toggle("on", muted);
       b.title = muted ? (this.#mute.untilEndOfSong ? "Muted until the end of this song (click to unmute)" : "Unmute")
         : "Mute (right-click for more)";
@@ -1862,7 +1869,7 @@ export class Frame {
     if (pbHeart.hidden || item === "") delete heart.dataset["heart"];
     else heart.dataset["heart"] = item;
     const liked = pbHeart.classList.contains("on");
-    heart.textContent = liked ? "♥" : "♡";
+    setIcon(heart, heartIcon(liked));
     heart.classList.toggle("on", liked);
     heart.setAttribute("aria-pressed", liked ? "true" : "false");
     heart.title = liked ? "Remove from Liked Songs" : "Add to Liked Songs";
@@ -1871,7 +1878,9 @@ export class Frame {
     byId<HTMLButtonElement>("np-next").disabled = !controls;
     const from = byId(controls ? "pb-play" : "pb-mute-big");
     const play = byId<HTMLButtonElement>("np-play");
-    play.textContent = from.textContent;
+    const fromIcon = from.firstElementChild;
+    if (fromIcon === null) play.replaceChildren();
+    else if (play.firstElementChild?.className !== fromIcon.className) play.replaceChildren(fromIcon.cloneNode());
     play.title = from.title;
     play.setAttribute("aria-label", from.getAttribute("aria-label") ?? from.title);
     play.classList.toggle("on", !controls && from.classList.contains("on"));

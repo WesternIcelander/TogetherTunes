@@ -8,7 +8,7 @@
 import { withClassification } from "./classifyprompt.js";
 import { api, ApiError } from "./api.js";
 import { allowedTypes, mediaTypeBody, mediaTypeLabel, stillImageWarning } from "./mediatypes.js";
-import { button, formatDuration, formatTime, h } from "./dom.js";
+import { button, formatDuration, formatTime, h, icon } from "./dom.js";
 import {
   ingestBadge, itemPath, jobSummary, kindLabel, mediaPath, playlistPicker, removeFromLibrary, watchItem, type ItemPage,
   type JobView, type LibraryEntry, type Page,
@@ -981,8 +981,8 @@ function render(item: ItemPage, job: JobView | undefined): void {
     }));
   }
   // the song menu (⋯): add it or one of its linked media to the room, Find a music video…
-  const more = h("button", { type: "button", class: "icon item-more", text: "⋯", title: "More",
-    "aria-label": "More for " + item.title, "aria-haspopup": "true" });
+  const more = h("button", { type: "button", class: "icon item-more", title: "More",
+    "aria-label": "More for " + item.title, "aria-haspopup": "true" }, icon("more"));
   more.addEventListener("click", () => openItemMenu(item, more));
   actions.append(more);
   actions.append(button("Copy link", async () => {

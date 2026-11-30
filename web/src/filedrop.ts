@@ -15,7 +15,7 @@
 import { api } from "./api.js";
 import { CLASSIFY_TYPES, needsClassification, type ClassifyBody } from "./classify.js";
 import { askClassification, askType } from "./classifyprompt.js";
-import { h } from "./dom.js";
+import { h, icon } from "./dom.js";
 import { fileDropQuestion, isMediaFile, isVideoFile, libraryDropPlan, libraryTargetName, uploadLine,
   type LibraryTarget } from "./dragdrop.js";
 import { commonShowName, episodeBodies, episodeRows, fillShowName, type EpisodeRow } from "./episodedrop.js";
@@ -281,7 +281,7 @@ function askEpisodes(files: readonly File[], fallbackName: string | undefined):
 /** The box at the bottom of the page that shows how each upload is doing. */
 function uploadBox(title: string): { box: HTMLElement; lines: HTMLElement; close: HTMLButtonElement } {
   const lines = h("ul", { class: "drop-upload-lines" });
-  const close = h("button", { type: "button", class: "icon", text: "×", title: "Close", "aria-label": "Close" });
+  const close = h("button", { type: "button", class: "icon", title: "Close", "aria-label": "Close" }, icon("delete"));
   const box = h("section", { class: "drop-uploads", role: "status", "aria-label": "Uploads" },
     h("div", { class: "row" }, h("strong", { class: "grow", text: title }), close), lines);
   close.hidden = true;

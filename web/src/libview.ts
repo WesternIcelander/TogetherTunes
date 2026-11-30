@@ -37,7 +37,8 @@ import { withClassification } from "./classifyprompt.js";
 import { draggable, dropZone } from "./dnd.js";
 import { draggedKeys, libraryAccepts, moveIsNoop, playlistDrop, type DragPayload, type LibraryTarget } from "./dragdrop.js";
 import { dropFiles, dropFilesInLibrary } from "./filedrop.js";
-import { formatDuration, h } from "./dom.js";
+import { formatDuration, h, icon } from "./dom.js";
+import { coverNoneClass } from "./icons.js";
 import { ariaSort, canReorder, COLUMN_LABELS, DEFAULT_SORT, nextSort, parseSort, serializeSort, sortableColumns,
   sortArrow, sortParams, sortRows, sortStorageKey, type SortColumn, type SortState } from "./listsort.js";
 import { itemPath, mediaPath, type ItemSummary, type LibraryEntry, type Page, type PlaylistDetail } from "./media.js";
@@ -189,9 +190,13 @@ function dateText(ms: number | undefined): string {
   return new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 
-/** An item's cover: its cover.jpg, a placeholder while there is none (or it fails to load). */
-function coverCell(item: ItemSummary, className = "cover row-cover", id?: string): HTMLElement {
-  const none = (): HTMLElement => h("div", { class: className + " cover-none", "aria-hidden": "true", id });
+/**
+ * An item's cover: its cover.jpg, a placeholder while there is none (or it fails to load): the item's
+ * media type's picture, or the music one for a playlist's header (`playlist`).
+ */
+function coverCell(item: ItemSummary, className = "cover row-cover", id?: string, playlist = false): HTMLElement {
+  const none = (): HTMLElement => h("div", { class: className + " " + coverNoneClass(playlist ? undefined : item.mediaType),
+    "aria-hidden": "true", id });
   if (item.status !== "ready") return none();
   const img = h("img", { class: className, src: mediaPath(item.id, "cover.jpg"), alt: "", loading: "lazy", id });
   img.addEventListener("error", () => img.replaceWith(none()));
@@ -416,8 +421,8 @@ function rowElement(r: Row, n: number): HTMLTableRowElement {
   const status = item.status === "ready" ? null
     : h("span", { class: "muted small", text: " · " + (item.status === "failed" ? "Failed" : item.status) });
   const check = h("input", { type: "checkbox", class: "row-check", "aria-label": "Select " + item.title, tabindex: "-1" });
-  const more = h("button", { type: "button", class: "icon row-more", text: "⋯", title: "More",
-    "aria-label": "More for " + item.title, "aria-haspopup": "true" });
+  const more = h("button", { type: "button", class: "icon row-more", title: "More",
+    "aria-label": "More for " + item.title, "aria-haspopup": "true" }, icon("more"));
   more.addEventListener("click", () => { void openRowMenu(key, more); });
   const tr = h("tr", { "data-item": item.id, "data-key": key, "data-entry": r.entryId },
     h("td", { class: "num muted" }, h("span", { class: "row-num", text: String(r.num ?? n) }), check),
@@ -826,7 +831,7 @@ async function showPlaylist(p: PlaylistDetail & { owner?: { name: string } }, ow
     + (p.owner !== undefined ? " · " + p.owner.name + "'s playlist" : ""));
   const first = p.entries[0];
   if (first !== undefined && first.item.status === "ready") {
-    element("list-cover").replaceWith(coverCell(first.item, "cover list-cover", "list-cover"));
+    element("list-cover").replaceWith(coverCell(first.item, "cover list-cover", "list-cover", true));
   }
   const actions: HTMLElement[] = [];
   if (own) actions.push(addFromLinkButton(p.id, () => restart()));

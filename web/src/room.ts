@@ -41,7 +41,7 @@ import {
   nudgeKey, outputDelay, parseNudge, stepNudge,
   type RoomMode,
 } from "./remote.js";
-import { button, formatBytes, formatDuration, h } from "./dom.js";
+import { button, formatBytes, formatDuration, h, setIcon } from "./dom.js";
 import { itemPath, statusBadge, type ItemSummary, type Page } from "./media.js";
 import { lookupText } from "./jobtext.js";
 import {
@@ -324,13 +324,14 @@ function renderIdentity(): void {
   const parts: (Node | string)[] = [h("span", { class: "muted small", text: "You are " }),
     h("strong", { class: "guest-name", text: a.name })];
   if ((me.kind === "guest" || me.kind === "anonymous") && me.customNames) {
-    const edit = button("✎", async () => {
+    const edit = button("", async () => {
       const name = await askGuestName(a.name);
       if (name === a.name || name === "") return;
       const updated = await api<ActorRef>("PATCH", "/api/me/guest", { name });
       conn.actor = { kind: "guest", id: updated.id, name: updated.name, isGuest: true };
       renderIdentity();
     }, (e) => { if (e !== CANCELLED) showError(e); }, "icon guest-edit");
+    setIcon(edit, "edit");
     edit.title = "Change your name";
     edit.setAttribute("aria-label", "Change your name");
     parts.push(" ", edit);

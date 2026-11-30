@@ -13,7 +13,8 @@
 // The rules (timer, stale answers, keyboard, texts) are in the DOM-free searchdrop.ts and
 // ytsearch.ts; the server enforces every rule.
 import { api, ApiError } from "./api.js";
-import { h } from "./dom.js";
+import { h, icon } from "./dom.js";
+import { coverNoneClass } from "./icons.js";
 import { doubleClickAction, doubleClickText, songMenuEntries } from "./interactions.js";
 import { itemPath, mediaPath, type ItemSummary, type Page } from "./media.js";
 import { currentRoom, navigate } from "./nav.js";
@@ -33,7 +34,7 @@ import { canSearchYoutube, DROPDOWN_YOUTUBE_LIMIT, queuedText, youtubeErrorText,
 
 /** An item's cover in the dropdown: its cover.jpg, a placeholder while there is none (or it fails). */
 function cover(item: ItemSummary): HTMLElement {
-  const none = (): HTMLElement => h("div", { class: "cover search-drop-cover cover-none", "aria-hidden": "true" });
+  const none = (): HTMLElement => h("div", { class: "cover search-drop-cover " + coverNoneClass(item.mediaType), "aria-hidden": "true" });
   if (item.status !== "ready") return none();
   const img = h("img", { class: "cover search-drop-cover", src: mediaPath(item.id, "cover.jpg"), alt: "", loading: "lazy" });
   img.addEventListener("error", () => img.replaceWith(none()));
@@ -239,8 +240,8 @@ export class HeaderSearch {
   }
 
   #libraryRow(item: ItemSummary, i: number): HTMLLIElement {
-    const more = h("button", { type: "button", class: "icon row-more", text: "⋯", title: "More",
-      "aria-label": "More for " + item.title, "aria-haspopup": "true", tabindex: "-1" });
+    const more = h("button", { type: "button", class: "icon row-more", title: "More",
+      "aria-label": "More for " + item.title, "aria-haspopup": "true", tabindex: "-1" }, icon("more"));
     more.addEventListener("click", (ev) => {
       ev.stopPropagation();
       void this.#openMenu(item, more);

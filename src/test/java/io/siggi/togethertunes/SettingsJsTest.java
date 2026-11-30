@@ -74,7 +74,8 @@ class SettingsJsTest {
                 }
             }
         }
-        assertEquals(7, blocks); // links, outputs, classify prompt, modal box, modal danger button, drop uploads, avatar letters
+        assertEquals(8, blocks); // links, outputs, classify prompt, modal box, modal danger button, drop uploads, avatar letters,
+        // missing covers
     }
 
     @Test
