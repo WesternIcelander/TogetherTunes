@@ -1,0 +1,40 @@
+
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" xmlns:xlink="http://www.w3.org/1999/xlink" preserveAspectRatio="none" x="0px" y="0px" width="256px" height="256px" viewBox="0 0 256 256">
+<defs>
+<g id="Layer1_0_FILL">
+<path fill="#000000" stroke="none" d="
+M 153.45 180.75
+L 131.05 193.75 142.2 204.9 159.9 187.2 153.45 180.75
+M 17.85 45.2
+L 0.15 62.9 62.4 125.1 0 187.45 17.7 205.1 80.05 142.75 89.1 151.8 89.1 98.35 80.05 107.4 17.85 45.2
+M 145.6 77.2
+L 123.2 64.2 96.1 91.35 96.1 158.8 125.35 188.05 147.75 175.05 97.75 125.1 145.6 77.2
+M 128.9 58.5
+L 151.3 71.5 159.75 63.1 142.05 45.4 128.9 58.5 Z"/>
+</g>
+
+<g id="Layer1_1_FILL">
+<path fill="#000000" stroke="none" d="
+M 230.9 126.75
+L 96.1 48.45 96.1 205.1 230.9 126.75 Z"/>
+</g>
+
+<g id="Layer1_2_FILL">
+<path fill="#000000" stroke="none" d="
+M 219 78.05
+L 203 78.05 203 182.05 219 182.05 219 78.05 Z"/>
+</g>
+</defs>
+
+<g transform="matrix( 1, 0, 0, 1, 0,2.8) ">
+<use xlink:href="#Layer1_0_FILL"/>
+</g>
+
+<g transform="matrix( 1, 0, 0, 1, 0,2.8) ">
+<use xlink:href="#Layer1_1_FILL"/>
+</g>
+
+<g transform="matrix( 1.567291259765625, 0, 0, 1.50592041015625, -87.25,-66.35) ">
+<use xlink:href="#Layer1_2_FILL"/>
+</g>
+</svg>
