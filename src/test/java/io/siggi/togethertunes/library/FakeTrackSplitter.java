@@ -33,7 +33,10 @@ public final class FakeTrackSplitter {
                 + "if [ -f \"$d/sleep\" ]; then sleep \"$(cat \"$d/sleep\")\"; fi\n"
                 + "online=; inplace=\n"
                 + "for a in \"$@\"; do case \"$a\" in --lookup) online=1;; --in-place) inplace=1;; esac; done\n"
-                + "if [ -z \"$online\" ] && [ -z \"$inplace\" ]; then echo '{\"tracks\":[],\"notices\":[]}'; exit 0; fi\n"
+                + "if [ -z \"$online\" ] && [ -z \"$inplace\" ]; then\n"
+                + "  if [ -f \"$d/read.json\" ]; then cat \"$d/read.json\"; exit \"$(cat \"$d/read-exit\")\"; fi\n"
+                + "  echo '{\"tracks\":[],\"notices\":[]}'; exit 0\n"
+                + "fi\n"
                 + "echo 'looking it up' >&2\n"
                 + "cat \"$d/out.json\"\n"
                 + "exit \"$(cat \"$d/exit\")\"\n");
@@ -45,6 +48,20 @@ public final class FakeTrackSplitter {
     public FakeTrackSplitter respond(String json, int exit) throws IOException {
         Files.writeString(dir.resolve("out.json"), json);
         Files.writeString(dir.resolve("exit"), Integer.toString(exit));
+        return this;
+    }
+
+    /**
+     * What runs that only read (no {@code --lookup}, no {@code --in-place}) print and their exit
+     * code; null: an empty result, exit 0 (the default).
+     */
+    public FakeTrackSplitter respondToReads(String json, int exit) throws IOException {
+        if (json == null) {
+            Files.deleteIfExists(dir.resolve("read.json"));
+        } else {
+            Files.writeString(dir.resolve("read-exit"), Integer.toString(exit));
+            Files.writeString(dir.resolve("read.json"), json);
+        }
         return this;
     }
 

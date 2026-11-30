@@ -364,6 +364,8 @@ public final class Main {
         auth.appLogin(new io.siggi.togethertunes.auth.AppLoginApi(appLogin, accounts, me, config.publicBaseUrl(),
                 version()));
         Uploads uploads = uploads(config, dataDir, database, ingest, settings, outputAssets);
+        // TrackSplitter also reads new uploads' tags (every value of a multi-value tag), offline.
+        uploads.tagReader(metadataLookup);
         // Adding a quick-encoded item to a library queues its quality re-encode.
         // Adding an item to a library may also classify it as a movie or show (or the other way):
         // its audio is then re-encoded with or without the loudness normalisation, unless the

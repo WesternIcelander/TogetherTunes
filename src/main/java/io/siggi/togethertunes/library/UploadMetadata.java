@@ -5,8 +5,9 @@ import java.util.Locale;
 
 /**
  * Title, artist and album of an uploaded file ({@code docs/library-and-ingest.md#upload}): what
- * the uploader typed in {@code complete}, else the container tags ffprobe reports, else (title
- * only) the file name without its extension; and the other song details from the tags
+ * the uploader typed in {@code complete}, else the tags (TrackSplitter's where it read them,
+ * {@link MetadataLookup#readTags}, else ffprobe's), else (title only) the file name without its
+ * extension; and the other song details from the tags, field by field TrackSplitter's first
  * ({@code docs/library-and-ingest.md#song-details}).
  *
  * <p>Values are cleaned for display: control characters and line breaks become spaces, runs of
@@ -41,7 +42,20 @@ public record UploadMetadata(String title, String artist, String album, SongDeta
      * @param artistOverride the {@code complete} body's {@code artist}, or null
      */
     public static UploadMetadata of(MediaProbe probe, String filename, String titleOverride, String artistOverride) {
+        return of(probe, null, filename, titleOverride, artistOverride);
+    }
+
+    /**
+     * Like {@link #of(MediaProbe, String, String, String)}, with the tags TrackSplitter read
+     * ({@link MetadataLookup#readTags}, or null): its title, artist, album and each song detail
+     * where it has one, ffprobe's tags for the rest.
+     */
+    public static UploadMetadata of(MediaProbe probe, MetadataLookup.Track read, String filename, String titleOverride,
+                                    String artistOverride) {
         String title = clean(titleOverride);
+        if (title == null && read != null) {
+            title = clean(read.title());
+        }
         if (title == null) {
             title = clean(probe.tag("title"));
         }
@@ -52,13 +66,24 @@ public record UploadMetadata(String title, String artist, String album, SongDeta
             title = "Untitled";
         }
         SongDetails details = SongDetails.fromTags(probe);
+        if (read != null) {
+            for (String f : SongDetails.FIELDS) {
+                Object v = read.details().get(f);
+                if (v != null) {
+                    details = details.with(f, v);
+                }
+            }
+        }
         String artist = clean(artistOverride);
         if (artist != null) {
             if (details.artists() != null && !artist.equals(SongDetails.joinNames(details.artists()))) {
                 details = details.with("artists", null); // the uploader's own artist, not the tags' list
             }
         } else {
-            artist = clean(probe.tag("artist"));
+            artist = read == null ? null : clean(read.artist());
+            if (artist == null) {
+                artist = clean(probe.tag("artist"));
+            }
             if (artist == null && details.artists() != null) {
                 artist = clean(SongDetails.joinNames(details.artists()));
             }
@@ -66,7 +91,8 @@ public record UploadMetadata(String title, String artist, String album, SongDeta
                 artist = clean(probe.tag(ARTIST_TAGS[i]));
             }
         }
-        return new UploadMetadata(title, artist, clean(probe.tag("album")), details);
+        String album = read == null ? null : clean(read.album());
+        return new UploadMetadata(title, artist, album != null ? album : clean(probe.tag("album")), details);
     }
 
     /**

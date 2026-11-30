@@ -7,6 +7,7 @@ import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import io.siggi.togethertunes.http.HttpError;
 import io.siggi.togethertunes.ingest.JobLog;
+import io.siggi.togethertunes.ingest.MediaProbe;
 import io.siggi.togethertunes.ingest.OriginalCleaner;
 import io.siggi.togethertunes.ingest.PurchaseData;
 import io.siggi.togethertunes.ingest.ToolCall;
@@ -64,6 +65,8 @@ public final class MetadataLookup implements OriginalCleaner {
     public static final Duration TIMEOUT = Duration.ofSeconds(60);
     /** How long one cleaning ({@link #clean}) may take: the whole file may be rewritten. */
     public static final Duration CLEAN_TIMEOUT = Duration.ofSeconds(120);
+    /** How long reading an upload's tags ({@link #readTags}) may take. */
+    public static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
     /** Lookups per user per hour. */
     public static final int PER_HOUR = 30;
     /** How many albums a lookup without an album lists. */
@@ -133,6 +136,7 @@ public final class MetadataLookup implements OriginalCleaner {
     private volatile Duration queueWait = QUEUE_WAIT;
     private volatile Duration timeout = TIMEOUT;
     private volatile Duration cleanTimeout = CLEAN_TIMEOUT;
+    private volatile Duration readTimeout = READ_TIMEOUT;
     private final Map<String, Deque<Long>> starts = new HashMap<>();
 
     private final ReentrantLock lock = new ReentrantLock();
@@ -170,6 +174,11 @@ public final class MetadataLookup implements OriginalCleaner {
     /** A shorter cleaning timeout than {@link #CLEAN_TIMEOUT} (for tests). */
     public void cleanTimeout(Duration cleanTimeout) {
         this.cleanTimeout = Objects.requireNonNull(cleanTimeout);
+    }
+
+    /** A shorter tag-reading timeout than {@link #READ_TIMEOUT} (for tests). */
+    void readTimeout(Duration readTimeout) {
+        this.readTimeout = Objects.requireNonNull(readTimeout);
     }
 
     /** TrackSplitter's cache directory. */
@@ -422,6 +431,126 @@ public final class MetadataLookup implements OriginalCleaner {
             log.append("[ingest] personal data: " + (before.isEmpty() ? "none found"
                     : "removed " + String.join(", ", before)) + " (TrackSplitter, offline)");
         }
+        return null;
+    }
+
+    // ------------------------------------------------------------------ reading upload tags
+
+    /**
+     * The extension TrackSplitter reads {@code probe}'s file as: {@code m4a}, {@code mp3} or
+     * {@code flac} for an audio file (no real video) in one of those formats, else null (TrackSplitter
+     * isn't asked).
+     */
+    public static String tagFormat(MediaProbe probe) {
+        if (probe == null || probe.isVideo() || probe.audio() == null || probe.formatName() == null) {
+            return null;
+        }
+        List<String> names = List.of(probe.formatName().split(","));
+        if (names.contains("mp4") || names.contains("m4a") || names.contains("mov")) {
+            return "m4a";
+        }
+        if (names.contains("mp3")) {
+            return "mp3";
+        }
+        if (names.contains("flac")) {
+            return "flac";
+        }
+        return null;
+    }
+
+    /**
+     * The arguments that read {@code file}'s tags (after the executable): offline (no
+     * {@code --lookup}), {@code --json} alone (no file is written), no decode check and no artwork.
+     */
+    List<String> readArguments(Path file) {
+        return List.of("metadata", "--json", "--no-decode-check", "--no-artwork", "--cache-dir", cacheDir.toString(),
+                "--", file.toAbsolutePath().toString());
+    }
+
+    /**
+     * Reads an upload's tags with TrackSplitter ({@code docs/library-and-ingest.md#upload}), which
+     * keeps every value of a tag that has several (ffprobe keeps the first): {@code tracksplitter
+     * metadata --json} on a link to {@code file} named with the format's extension. Never online and
+     * not in the lookups' queue or hourly limit; at most {@link #READ_TIMEOUT}.
+     *
+     * @param file  the upload (any name)
+     * @param probe its probe ({@link #tagFormat})
+     * @return the track's tags ({@link Track#title}, {@link Track#artist}, {@link Track#album},
+     *         {@link Track#details}; the rest unset), or null when TrackSplitter isn't installed, the
+     *         format isn't one it reads, or it failed or took too long (logged as a warning)
+     */
+    public Track readTags(Path file, MediaProbe probe) throws InterruptedException {
+        String ext = tagFormat(probe);
+        if (!installed() || ext == null) {
+            return null;
+        }
+        Path linkDir = null;
+        Path link = null;
+        try {
+            Path real = file.toAbsolutePath();
+            linkDir = Files.createTempDirectory(real.getParent(), ".tags-");
+            link = linkDir.resolve("upload." + ext);
+            try {
+                Files.createSymbolicLink(link, real);
+            } catch (IOException | UnsupportedOperationException e) {
+                Files.createLink(link, real);
+            }
+            return runRead(readArguments(link));
+        } catch (IOException | UnsupportedOperationException e) {
+            LOG.log(System.Logger.Level.WARNING, "tracksplitter: can't read the tags of " + file.getFileName()
+                    + ": " + e);
+            return null;
+        } finally {
+            try {
+                if (link != null) {
+                    Files.deleteIfExists(link);
+                }
+                if (linkDir != null) {
+                    Files.deleteIfExists(linkDir);
+                }
+            } catch (IOException e) {
+                LOG.log(System.Logger.Level.WARNING, "tracksplitter: can't remove " + linkDir + ": " + e);
+            }
+        }
+    }
+
+    private Track runRead(List<String> args) throws InterruptedException {
+        Duration limit = readTimeout;
+        ToolResult result;
+        try {
+            result = new ToolCall("tracksplitter", executable, args).timeout(limit).idleTimeout(limit)
+                    .stdoutToString(MAX_STDOUT).allowFailure()
+                    .stderrLines(line -> LOG.log(System.Logger.Level.DEBUG, "tracksplitter: " + line))
+                    .run();
+        } catch (ToolException e) {
+            LOG.log(System.Logger.Level.WARNING, "tracksplitter (reading tags) "
+                    + (e.kind() == ToolException.Kind.TIMEOUT || e.kind() == ToolException.Kind.IDLE_TIMEOUT
+                    ? "took longer than " + limit.toMillis() + " ms" : "failed: " + e.getMessage())
+                    + "; using ffprobe's tags");
+            return null;
+        }
+        String problem;
+        try {
+            problem = result.exitCode() != 0 ? "exit code " + result.exitCode() : null;
+            if (problem == null) {
+                JsonElement e = JsonParser.parseString(new String(result.stdout(), StandardCharsets.UTF_8));
+                if (e instanceof JsonObject doc && doc.get("tracks") instanceof JsonArray tracks
+                        && tracks.size() == 1 && tracks.get(0) instanceof JsonObject t) {
+                    if (!t.has("error")) {
+                        Track track = track(t, null);
+                        return new Track(track.title(), track.artist(), track.album(), track.details(), null, null,
+                                null, false);
+                    }
+                    problem = "error " + t.get("error");
+                } else {
+                    problem = "its output names no file";
+                }
+            }
+        } catch (RuntimeException e) {
+            problem = "its output isn't JSON";
+        }
+        LOG.log(System.Logger.Level.WARNING, "tracksplitter (reading tags): " + problem + "; stderr: "
+                + result.stderrTail() + "; using ffprobe's tags");
         return null;
     }
 

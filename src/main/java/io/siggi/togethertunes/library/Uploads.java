@@ -122,6 +122,7 @@ public final class Uploads {
     private volatile IntSupplier maxDurationSec;
     private final Clock clock;
     private final GuestUploadQuota guestQuota;
+    private volatile MetadataLookup tagReader;
 
     private final ConcurrentHashMap<String, Session> sessions = new ConcurrentHashMap<>();
     /** Held around the content-hash lookup and the item insert. */
@@ -188,6 +189,14 @@ public final class Uploads {
         this.maxDurationSec = () -> maxDurationSec;
         this.guestQuota = Objects.requireNonNull(guestQuota);
         this.clock = Objects.requireNonNull(clock);
+    }
+
+    /**
+     * Reads the tags of new audio uploads with TrackSplitter as well ({@link MetadataLookup#readTags}),
+     * taking its values over ffprobe's; without it (or when it isn't installed) only ffprobe's.
+     */
+    public void tagReader(MetadataLookup tagReader) {
+        this.tagReader = tagReader;
     }
 
     /**
@@ -748,6 +757,9 @@ public final class Uploads {
             Completed done = dedupe(upload, sha256, contentId, library, classification);
             if (done == null) {
                 MediaProbe probe = probe(upload, part);
+                // TrackSplitter's reading of the tags (every value of a multi-value tag), before the lock
+                MetadataLookup reader = tagReader;
+                MetadataLookup.Track read = reader == null ? null : reader.readTags(part, probe);
                 completeLock.lock();
                 try {
                     Existing existing = db.read(c -> existing(c, sha256, contentId));
@@ -755,7 +767,7 @@ public final class Uploads {
                         done = reuse(upload, existing.id(), contentId, library, classification);
                     } else {
                         done = ingest(upload, part, probe, sha256, contentId, existing == null ? null : existing.id(),
-                                title, artist, library, classification, override);
+                                read, title, artist, library, classification, override);
                     }
                 } finally {
                     completeLock.unlock();
@@ -872,7 +884,8 @@ public final class Uploads {
      * upload's result in one transaction. If the transaction fails, the file goes back.
      */
     private Completed ingest(Upload upload, Path part, MediaProbe probe, String sha256, String contentId,
-                             String reuseItemId, String title, String artist, boolean library,
+                             String reuseItemId, MetadataLookup.Track read, String title, String artist,
+                             boolean library,
                              Classify.Classification classification, UnaryOperator<UploadMetadata> override)
             throws SQLException, IOException {
         String itemId = reuseItemId != null ? reuseItemId : UuidV7.newId();
@@ -882,7 +895,7 @@ public final class Uploads {
         String ext = UploadMetadata.extension(upload.filename());
         Path source = staging.resolve(ext == null ? IngestPipeline.SOURCE_NAME : IngestPipeline.SOURCE_NAME + "." + ext);
         move(part, source);
-        UploadMetadata tagged = UploadMetadata.of(probe, upload.filename(), title, artist);
+        UploadMetadata tagged = UploadMetadata.of(probe, read, upload.filename(), title, artist);
         UploadMetadata meta = override == null || reuseItemId != null ? tagged : override.apply(tagged);
         long now = EpochMs.now(clock);
         boolean added;

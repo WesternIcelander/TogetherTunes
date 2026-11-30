@@ -1085,6 +1085,27 @@ abstract class UploadsContract {
     }
 
     /**
+     * With TrackSplitter (skipped where it isn't built), an upload's multi-value ARTISTS atom keeps
+     * both names (ffprobe alone reports one; docs/library-and-ingest.md#upload).
+     */
+    @Test
+    void trackSplitterReadsUploadTags() throws Exception {
+        needFfmpeg();
+        Path ts = UploadMetadataTest.TRACKSPLITTER;
+        assumeTrue(Files.isExecutable(ts), "TrackSplitter isn't built at " + ts);
+        uploads.tagReader(new MetadataLookup(ts.toString(), Files.createDirectories(dir.resolve("ts-cache")),
+                "TogetherTunes/test ( https://tunes.example )", tools.ffmpegExecutable(), clock));
+        media("multi.m4a", "-f", "lavfi", "-i", "sine=f=470:d=1", "-c:a", "aac", "-metadata", "title=Multi",
+                "-metadata", "artist=Neko Hacker, Rika");
+        Path m4a = dir.resolve("media").resolve("multi.m4a");
+        TagFixtures.mp4Freeform(m4a, Map.of("ARTISTS", List.of("Neko Hacker", "Rika")));
+        String a = uploadFile("multi.m4a", Files.readAllBytes(m4a));
+        assertEquals("Multi", item(a).get("title"));
+        assertEquals("Neko Hacker, Rika", item(a).get("artist"));
+        assertEquals(List.of("Neko Hacker", "Rika"), details(a).artists());
+    }
+
+    /**
      * A real file TrackSplitter made (its example output next to this repository, copied, never
      * changed there; skipped where it isn't): title, artist, album, album artist and track from
      * its tags, probed as an upload is (the file is longer than this test server takes).
