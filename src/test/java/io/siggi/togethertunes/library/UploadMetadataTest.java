@@ -245,8 +245,8 @@ class UploadMetadataTest {
                 """, 0);
         MetadataLookup.Track t = ts.readTags(part, probe);
         List<String> args = fake.lastArgs();
-        assertEquals(List.of("metadata", "--json", "--no-decode-check", "--no-artwork", "--cache-dir",
-                fake.cacheDir.toString(), "--"), args.subList(0, args.size() - 1), "offline, writes nothing");
+        assertEquals(List.of("metadata", "--no-lookup", "--json", "--no-decode-check", "--no-artwork", "--cache-dir",
+                fake.cacheDir.toString(), "--"), args.subList(0, args.size() - 1), "offline, no cache, writes nothing");
         assertTrue(args.get(args.size() - 1).endsWith("/upload.m4a"), args.toString());
         onlyThePartIsLeft(part);
         UploadMetadata m = UploadMetadata.of(probe, t, "x.m4a", null, null);

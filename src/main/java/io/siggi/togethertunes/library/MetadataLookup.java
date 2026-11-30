@@ -459,11 +459,12 @@ public final class MetadataLookup implements OriginalCleaner {
     }
 
     /**
-     * The arguments that read {@code file}'s tags (after the executable): offline (no
-     * {@code --lookup}), {@code --json} alone (no file is written), no decode check and no artwork.
+     * The arguments that read {@code file}'s tags (after the executable): offline and only the
+     * file's own tags ({@code --no-lookup}: TrackSplitter then doesn't add values from its cache
+     * either), {@code --json} alone (no file is written), no decode check and no artwork.
      */
     List<String> readArguments(Path file) {
-        return List.of("metadata", "--json", "--no-decode-check", "--no-artwork", "--cache-dir", cacheDir.toString(),
+        return List.of("metadata", "--no-lookup", "--json", "--no-decode-check", "--no-artwork", "--cache-dir", cacheDir.toString(),
                 "--", file.toAbsolutePath().toString());
     }
 
