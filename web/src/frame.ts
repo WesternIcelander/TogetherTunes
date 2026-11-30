@@ -308,8 +308,8 @@ export class Frame {
     // it); on the desktop it links to the item.
     byId("player-bar").addEventListener("click", (ev) => {
       if (!this.#mobile() || this.#me?.kind !== "user") return;
-      const t = ev.target;
-      if (t instanceof Element && t.closest(MINI_BAR_CONTROLS) !== null) return;
+      // The path as dispatched: a control's handler may have replaced the tapped element by now.
+      if (ev.composedPath().some((n) => n instanceof Element && n.matches(MINI_BAR_CONTROLS))) return;
       ev.preventDefault();
       this.#openNow();
     });

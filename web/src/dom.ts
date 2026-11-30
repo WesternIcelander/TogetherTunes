@@ -33,11 +33,18 @@ export function icon(name: IconName, extraClass?: string): HTMLSpanElement {
   return h("span", { class: iconClass(name) + (extraClass !== undefined ? " " + extraClass : ""), "aria-hidden": "true" });
 }
 
-/** Shows `name` as `el`'s only content (a button's icon); its title and aria-label stay as they are. */
+/**
+ * Shows `name` as `el`'s only content (a button's icon); its title and aria-label stay as they are.
+ * An icon already there is changed in place, never replaced: a click on it may still be on its way
+ * up (e.g. to the mobile mini bar's handler), and a replaced target would no longer be inside `el`.
+ */
 export function setIcon(el: HTMLElement, name: IconName): void {
   const cls = iconClass(name);
   const current = el.firstElementChild;
-  if (el.childNodes.length === 1 && current !== null && current.className === cls) return;
+  if (el.childNodes.length === 1 && current instanceof HTMLSpanElement && current.classList.contains("ic")) {
+    if (current.className !== cls) current.className = cls;
+    return;
+  }
   el.replaceChildren(icon(name));
 }
 
