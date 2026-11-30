@@ -617,7 +617,8 @@ public final class YoutubeImports {
     }
 
     /**
-     * The new item's row. With {@code track} (the import came from a link to another music service),
+     * The new item's row: yt-dlp's details ({@link YoutubeMetadata}), with its list of artists
+     * when it has two or more. With {@code track} (the import came from a link to another music service),
      * that track's title, artists, album and ISRC are the item's details instead of what yt-dlp
      * reports (each only where the track has it), and {@code metadata_json} records
      * {@code link: {service, id, videos?}} ({@code videos}: MVFinder's video matches that weren't
@@ -629,7 +630,8 @@ public final class YoutubeImports {
         String title = meta.title();
         String artist = meta.artist();
         String album = meta.album();
-        SongDetails details = SongDetails.EMPTY;
+        // The video's own list of artists (two or more names), else none (docs/library-and-ingest.md#youtube-caching).
+        SongDetails details = SongDetails.EMPTY.with("artists", meta.artists());
         com.google.gson.JsonObject metadata = meta.toItemMetadata();
         if (track != null) {
             if (track.title() != null) {
@@ -641,8 +643,9 @@ public final class YoutubeImports {
             if (track.album() != null) {
                 album = track.album();
             }
-            details = new SongDetails(track.artists(), null, null, null, null, null, track.isrc(), null, null, null,
-                    null, null);
+            // The track's list comes first; without names of its own the video's list stays with its artist.
+            details = new SongDetails(track.artists().isEmpty() ? meta.artists() : track.artists(), null, null, null,
+                    null, null, track.isrc(), null, null, null, null, null);
             com.google.gson.JsonObject link = new com.google.gson.JsonObject();
             link.addProperty("service", track.service().wire());
             link.addProperty("id", track.id());

@@ -1,6 +1,5 @@
 package io.siggi.togethertunes.library;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
@@ -15,8 +14,11 @@ import java.util.Set;
  * ({@code docs/library-and-ingest.md#youtube-caching}).
  *
  * <p><b>Title and artist:</b> {@code track} and {@code artist} when YouTube has them (music
- * releases), otherwise {@code title} and {@code uploader}. For the artist, yt-dlp's
- * {@code artists} list (newer versions) counts like {@code artist}, joined with ", ". An uploader
+ * releases), otherwise {@code title} and {@code uploader}. When yt-dlp's {@code artists} list
+ * (newer versions) has two or more names (cleaned with {@link SongDetails#cleanNames}, the first
+ * {@link SongDetails#MAX_ARTISTS}), they are kept as {@link #artists} and the artist is
+ * {@link SongDetails#joinNames} of them; otherwise {@code artist} comes first and the list (joined
+ * with ", ") counts after it. Only these music fields give a list, never the uploader. An uploader
  * named "<i>Name</i> - Topic" (YouTube's auto-generated music channels) becomes "<i>Name</i>". The
  * album comes from {@code album}. Values are cleaned like upload metadata
  * ({@link UploadMetadata#clean}); a title that ends up blank becomes the video ID.
@@ -37,10 +39,13 @@ import java.util.Set;
  * @param episodeNumber yt-dlp's {@code episode_number} (≥ 0), or null
  * @param track        yt-dlp's own {@code track} (YouTube's music metadata), or null
  * @param musicArtist  yt-dlp's own {@code artist} / {@code artists} (not the uploader), or null
+ * @param artists      each artist's name when yt-dlp's {@code artists} has two or more (the item's
+ *                     {@link SongDetails#artists}), else null
  */
 public record YoutubeMetadata(String id, String title, String artist, String album, double durationSec,
                               String liveStatus, boolean live, String uploader, String series,
-                              Integer seasonNumber, Integer episodeNumber, String track, String musicArtist) {
+                              Integer seasonNumber, Integer episodeNumber, String track, String musicArtist,
+                              List<String> artists) {
     private static final Set<String> LIVE_STATUSES = Set.of("is_live", "is_upcoming", "post_live");
     private static final String TOPIC_SUFFIX = " - Topic";
 
@@ -78,7 +83,8 @@ public record YoutubeMetadata(String id, String title, String artist, String alb
         if (title == null) {
             title = id;
         }
-        String artist = UploadMetadata.clean(string(o, "artist"));
+        List<String> artists = artistList(o);
+        String artist = artists == null ? UploadMetadata.clean(string(o, "artist")) : SongDetails.joinNames(artists);
         if (artist == null) {
             artist = UploadMetadata.clean(joined(o, "artists"));
         }
@@ -103,7 +109,37 @@ public record YoutubeMetadata(String id, String title, String artist, String alb
                 || (liveStatus != null && LIVE_STATUSES.contains(liveStatus.toLowerCase(Locale.ROOT)));
         return new YoutubeMetadata(id, title, artist, album, duration, liveStatus, live, uploader,
                 UploadMetadata.clean(string(o, "series")), number(o, "season_number"), number(o, "episode_number"),
-                track, musicArtist);
+                track, musicArtist, artists);
+    }
+
+    /**
+     * The {@code artists} array's names (cleaned, blanks and repeats dropped, the first
+     * {@link SongDetails#MAX_ARTISTS}) when there are two or more and they fit the artist field
+     * joined ({@link UploadMetadata#MAX_CHARS}); else null.
+     */
+    static List<String> artistList(JsonObject o) {
+        JsonElement e = o.get("artists");
+        if (e == null || !e.isJsonArray()) {
+            return null;
+        }
+        List<String> raw = new ArrayList<>();
+        for (JsonElement x : e.getAsJsonArray()) {
+            if (x.isJsonPrimitive()) {
+                raw.add(x.getAsString());
+            }
+        }
+        List<String> names = SongDetails.cleanNames(raw);
+        if (names.size() > SongDetails.MAX_ARTISTS) {
+            names = names.subList(0, SongDetails.MAX_ARTISTS);
+        }
+        if (names.size() < 2) {
+            return null;
+        }
+        String joined = SongDetails.joinNames(names);
+        if (joined.codePointCount(0, joined.length()) > UploadMetadata.MAX_CHARS) {
+            return null;
+        }
+        return List.copyOf(names);
     }
 
     /** {@code "Name - Topic"} → {@code "Name"}; anything else unchanged. */
@@ -177,18 +213,19 @@ public record YoutubeMetadata(String id, String title, String artist, String alb
         return (int) d;
     }
 
+    /** The array's names joined with ", " (cleaned, blanks and repeats dropped), or null for none. */
     private static String joined(JsonObject o, String key) {
         JsonElement e = o.get(key);
         if (e == null || !e.isJsonArray()) {
             return null;
         }
-        JsonArray a = e.getAsJsonArray();
         List<String> parts = new ArrayList<>();
-        for (JsonElement x : a) {
-            if (x.isJsonPrimitive() && !x.getAsString().isBlank()) {
-                parts.add(x.getAsString().strip());
+        for (JsonElement x : e.getAsJsonArray()) {
+            if (x.isJsonPrimitive()) {
+                parts.add(x.getAsString());
             }
         }
-        return parts.isEmpty() ? null : String.join(", ", parts);
+        List<String> names = SongDetails.cleanNames(parts);
+        return names.isEmpty() ? null : String.join(", ", names);
     }
 }

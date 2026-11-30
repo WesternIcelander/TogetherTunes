@@ -890,6 +890,67 @@ abstract class YoutubeImportsContract {
         }
     }
 
+    /**
+     * A plain import keeps the video's separate artist names (two or more) as the item's list, the
+     * artist their joined names; a refetch of the purged item keeps them as they are.
+     */
+    @Test
+    void aPlainImportKeepsSeparateArtistNames() throws Exception {
+        meta("{\"id\":\"" + ID + "\",\"title\":\"Song (Official Video)\",\"uploader\":\"Some Channel\","
+                + "\"track\":\"Song\",\"artist\":\"A feat. B\",\"artists\":[\"A\",\" B \",\"A\",\"\"],"
+                + "\"duration\":212,\"live_status\":\"not_live\",\"is_live\":false}");
+        String itemId = imports.importUrl(alice, "https://youtu.be/" + ID, null, null, MV).itemId();
+        assertEquals("A, B", item(itemId).get("artist"));
+        assertEquals("[\"A\",\"B\"]", details(itemId).get("artists_json"));
+        finishJob(true);
+
+        // purged and fetched again: no new lookup, the list and artist stay as they are
+        db.write(c -> {
+            try (PreparedStatement ps = c.prepareStatement("UPDATE items SET status = 'purged', purged_at = 5"
+                    + " WHERE id = ?")) {
+                ps.setString(1, itemId);
+                ps.executeUpdate();
+            }
+            return null;
+        });
+        meta("{\"id\":\"" + ID + "\",\"title\":\"Song\",\"artists\":[\"X\",\"Y\"],\"duration\":212}");
+        imports.importUrl(bob, "https://youtu.be/" + ID, null, null, MV);
+        assertEquals(IngestJob.Kind.REFETCH, jobs.latestForItem(itemId).orElseThrow().kind());
+        assertEquals(1, calls().size(), "no new metadata request");
+        assertEquals("A, B", item(itemId).get("artist"));
+        assertEquals("[\"A\",\"B\"]", details(itemId).get("artists_json"));
+    }
+
+    /** One name, or only the uploader: no list, the artist as before. */
+    @Test
+    void aPlainImportWithOneArtistKeepsNoList() throws Exception {
+        meta("{\"id\":\"" + ID + "\",\"title\":\"Song\",\"artists\":[\"A\"],\"uploader\":\"U - Topic\","
+                + "\"duration\":212}");
+        String one = imports.importUrl(alice, "https://youtu.be/" + ID, null, null, MV).itemId();
+        assertEquals("A", item(one).get("artist"));
+        assertNull(details(one).get("artists_json"));
+
+        meta("{\"id\":\"" + FakeMvfinder.VIDEO_ID + "\",\"title\":\"Song\",\"uploader\":\"A, B - Topic\","
+                + "\"duration\":212}");
+        String uploader = imports.importUrl(alice, "https://youtu.be/" + FakeMvfinder.VIDEO_ID, null, null, MV).itemId();
+        assertEquals("A, B", item(uploader).get("artist"));
+        assertNull(details(uploader).get("artists_json"), "never a list from the uploader");
+    }
+
+    /** A link import keeps its track's list ahead of the video's own. */
+    @Test
+    void aMusicServiceLinksArtistsComeBeforeTheVideos() throws Exception {
+        meta("{\"id\":\"" + FakeMvfinder.VIDEO_ID + "\",\"title\":\"Song\",\"artists\":[\"X\",\"Y\"],"
+                + "\"duration\":212}");
+        try (FakeMvfinder fake = new FakeMvfinder()) {
+            imports.linkResolver(resolver(fake, false));
+            YoutubeImports.Imported r = imports.importUrl(alice, SPOTIFY_LINK, null, null, MV);
+            assertEquals("Wonderful★opportunity!, Kagamine Rin, Kagamine Len", item(r.itemId()).get("artist"));
+            assertEquals("[\"Wonderful★opportunity!\",\"Kagamine Rin\",\"Kagamine Len\"]",
+                    details(r.itemId()).get("artists_json"));
+        }
+    }
+
     @Test
     void musicServiceLinksWithoutTheResolverOrFromGuests() throws Exception {
         // feature off: refused like any other non-YouTube link

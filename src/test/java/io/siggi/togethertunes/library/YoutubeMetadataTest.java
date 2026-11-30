@@ -52,6 +52,56 @@ class YoutubeMetadataTest {
         assertEquals(" - Topic", YoutubeMetadata.withoutTopic(" - Topic"));
     }
 
+    /** Two or more names in {@code artists} are kept as the list, the artist their joined names. */
+    @Test
+    void separateArtistNames() {
+        YoutubeMetadata two = parse("{\"title\":\"t\",\"artists\":[\"A\",\"B\"],\"uploader\":\"U\"}");
+        assertEquals(java.util.List.of("A", "B"), two.artists());
+        assertEquals("A, B", two.artist());
+        assertEquals("A, B", two.musicArtist());
+        assertEquals("A, B", two.toItemMetadata().getAsJsonObject("youtube").get("artist").getAsString());
+
+        // one name: no list, the artist as before
+        YoutubeMetadata one = parse("{\"title\":\"t\",\"artists\":[\"A\"],\"uploader\":\"U\"}");
+        assertNull(one.artists());
+        assertEquals("A", one.artist());
+
+        // an artist string with the array: the array's names win when there are two or more
+        YoutubeMetadata both = parse("{\"title\":\"t\",\"artist\":\"A feat. B\",\"artists\":[\"A\",\"B\"]}");
+        assertEquals(java.util.List.of("A", "B"), both.artists());
+        assertEquals("A, B", both.artist());
+        YoutubeMetadata stringWithOne = parse("{\"title\":\"t\",\"artist\":\"A feat. B\",\"artists\":[\"A\"]}");
+        assertNull(stringWithOne.artists());
+        assertEquals("A feat. B", stringWithOne.artist());
+
+        // no array: the artist string, else the uploader without " - Topic" (never a list)
+        YoutubeMetadata none = parse("{\"title\":\"t\",\"artist\":\"A, B\",\"uploader\":\"U\"}");
+        assertNull(none.artists());
+        assertEquals("A, B", none.artist());
+        YoutubeMetadata topic = parse("{\"title\":\"t\",\"uploader\":\"A, B - Topic\",\"channel\":\"C\"}");
+        assertNull(topic.artists());
+        assertEquals("A, B", topic.artist());
+        assertNull(topic.musicArtist());
+
+        // blanks and repeats dropped, names cleaned; what's left decides
+        YoutubeMetadata messy = parse("{\"title\":\"t\",\"artists\":[\" A \",\"\",\"A\",null,\"B\\tC\",\"  \",\"A\"]}");
+        assertEquals(java.util.List.of("A", "B C"), messy.artists());
+        assertEquals("A, B C", messy.artist());
+        YoutubeMetadata repeats = parse("{\"title\":\"t\",\"artists\":[\"A\",\" A\",\"\"],\"uploader\":\"U\"}");
+        assertNull(repeats.artists());
+        assertEquals("A", repeats.artist());
+        assertNull(parse("{\"title\":\"t\",\"artists\":\"A\"}").artists(), "not an array");
+
+        // at most MAX_ARTISTS names
+        StringBuilder many = new StringBuilder("{\"title\":\"t\",\"artists\":[");
+        for (int i = 0; i < SongDetails.MAX_ARTISTS + 5; i++) {
+            many.append(i == 0 ? "" : ",").append("\"").append(i).append("\"");
+        }
+        YoutubeMetadata capped = parse(many.append("]}").toString());
+        assertEquals(SongDetails.MAX_ARTISTS, capped.artists().size());
+        assertEquals(SongDetails.joinNames(capped.artists()), capped.artist());
+    }
+
     @Test
     void missingTitleFallsBackToTheId() {
         YoutubeMetadata m = parse("{}");
