@@ -147,11 +147,30 @@ test("a custom accent: the colour, hover and the translucent highlights per sche
   assert.equal(a.vars["--tt-accent-d"], "#19e619");
   assert.equal(a.vars["--tt-accent-a12-l"], "rgba(15, 138, 15, 0.12)");
   assert.equal(a.vars["--tt-accent-a45-d"], "rgba(25, 230, 25, 0.45)");
+  assert.equal(a.vars["--tt-accent-a30-l"], "rgba(15, 138, 15, 0.3)");
+  assert.equal(a.vars["--tt-accent-a30-d"], "rgba(25, 230, 25, 0.3)");
   const lum = (h) => C.luminance(C.parseHex(h));
   assert.ok(lum(a.vars["--tt-link-hover-l"]) < lum(a.vars["--tt-accent-l"]), "hover is darker on light");
   assert.ok(lum(a.vars["--tt-link-hover-d"]) > lum(a.vars["--tt-accent-d"]), "hover is lighter on dark");
   assert.equal(a.vars["--tt-link-visited-l"], undefined, "visited links keep the link colour");
   for (const k of Object.keys(a.vars)) assert.ok(C.APPEARANCE_VARS.includes(k), k);
+});
+
+test("the sidebar's accent tint keeps the text readable in both schemes, default and custom accents", () => {
+  const over = (c, a, bg) => c.map((v, i) => Math.round(v * a + bg[i] * (1 - a)));
+  for (const scheme of ["light", "dark"]) {
+    const text = C.parseHex(C.TEXT_COLOUR[scheme]);
+    const bg = C.BACKGROUND[scheme];
+    const accents = [C.parseHex(C.DEFAULT_ACCENT[scheme])];
+    for (let h = 0; h < 360; h += 15) for (const s of [30, 60, 85, 100]) accents.push(C.colourRgb({ mode: "simple", h, s }, scheme));
+    for (const rgb of accents) {
+      const tint = over(rgb, C.SIDEBAR_TINT_ALPHA, bg);
+      assert.ok(C.contrast(text, tint) >= C.MIN_CONTRAST, scheme + " " + C.hex(rgb) + ": " + C.contrast(text, tint));
+      assert.ok(C.contrast(tint, bg) > 1.2, scheme + " " + C.hex(rgb) + " tint visible");
+    }
+  }
+  const a = C.appearance({ accent: { mode: "simple", h: 60, s: 100 }, heartLiked: "pink", heartUnliked: "text", logo: "default" });
+  assert.ok(a.vars["--tt-accent-a30-d"].endsWith(", " + C.SIDEBAR_TINT_ALPHA + ")"));
 });
 
 test("hearts: each option in each scheme", () => {

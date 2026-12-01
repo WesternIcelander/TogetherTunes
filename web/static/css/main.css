@@ -11,8 +11,8 @@
   /*
    * The accent colour (user settings → Preferences, colour.ts): a custom accent sets --tt-…-l (light) and
    * --tt-…-d (dark) on <html>, computed in script; without them each property falls back to today's look.
-   * The links follow the accent; so do the drop lines and highlights, the trim handles and the crop
-   * frame's focus ring, and the title of the song playing in every list (playingmark.ts). The sliders,
+   * The links follow the accent; so do the drop lines and highlights, the sidebar's open view / playlist / room
+   * (--accent-a30), the trim handles and the crop frame's focus ring, and the title of the song playing in every list (playingmark.ts). The sliders,
    * focus rings and selected tabs take the accent only when one is set (data-accent="custom"), otherwise
    * they keep the browser's look; the play buttons never take it. The hearts:
    * --heart-on (filled, default pink) and --heart-off (empty, used only with data-heart-off).
@@ -24,6 +24,7 @@
   --accent-line: var(--tt-accent-l, #2a7de1);
   --accent-a12: var(--tt-accent-a12-l, rgba(42, 125, 225, 0.12));
   --accent-a45: var(--tt-accent-a45-l, rgba(64, 140, 255, 0.45));
+  --accent-a30: var(--tt-accent-a30-l, rgba(11, 87, 208, 0.3));
   --accent-handle: var(--tt-accent-l, #2b6fd6);
   --accent-focus: var(--tt-accent-l, #4a90e2);
   --heart-on: var(--tt-heart-on-l, #d81b60);
@@ -62,6 +63,7 @@
     --accent-line: var(--tt-accent-d, #2a7de1);
     --accent-a12: var(--tt-accent-a12-d, rgba(42, 125, 225, 0.12));
     --accent-a45: var(--tt-accent-a45-d, rgba(64, 140, 255, 0.45));
+    --accent-a30: var(--tt-accent-a30-d, rgba(138, 180, 248, 0.3));
     --accent-handle: var(--tt-accent-d, #2b6fd6);
     --accent-focus: var(--tt-accent-d, #4a90e2);
     --heart-on: var(--tt-heart-on-d, #d81b60);
@@ -77,6 +79,7 @@
   --accent-line: var(--tt-accent-d, #2a7de1);
   --accent-a12: var(--tt-accent-a12-d, rgba(42, 125, 225, 0.12));
   --accent-a45: var(--tt-accent-a45-d, rgba(64, 140, 255, 0.45));
+  --accent-a30: var(--tt-accent-a30-d, rgba(138, 180, 248, 0.3));
   --accent-handle: var(--tt-accent-d, #2b6fd6);
   --accent-focus: var(--tt-accent-d, #4a90e2);
   --heart-on: var(--tt-heart-on-d, #d81b60);
@@ -1097,8 +1100,9 @@ button.side-link {
   color: inherit;
 }
 
+/* The open view, playlist or room in the sidebar (and the phone's Library / Rooms panes): an accent tint. */
 a.side-link[aria-current="page"] {
-  background: rgba(255, 200, 0, 0.35);
+  background: var(--accent-a30);
 }
 
 .side-list {

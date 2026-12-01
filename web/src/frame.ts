@@ -955,6 +955,7 @@ export class Frame {
         h("a", { class: "side-link room-link", href: "/rooms/" + encodeURIComponent(r.slug) },
           h("span", { class: "grow", text: r.name }),
           h("span", { class: "muted small num", title: "In the room now", text: String(r.listeners ?? 0) })))));
+      this.#markCurrent(location.pathname + location.search); // the open room, as in the Library tab
       status.textContent = page.items.length === 0 ? (q === "" ? "No rooms yet." : "No room matches.") : "";
     } catch (e) {
       status.textContent = message(e);

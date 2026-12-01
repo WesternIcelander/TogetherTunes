@@ -35,6 +35,11 @@ export const BACKGROUND: Readonly<Record<Scheme, Rgb>> = { light: [255, 255, 255
 export const MIN_CONTRAST = 4.5;
 /** The default accent: today's link colours. */
 export const DEFAULT_ACCENT: Readonly<Record<Scheme, string>> = { light: "#0b57d0", dark: "#8ab4f8" };
+/**
+ * The opacity of the sidebar's mark on the open view / playlist / room (--accent-a30): the accent over the
+ * background. At 0.3 the text colour keeps at least 5.4:1 on it for every simple colour in both schemes.
+ */
+export const SIDEBAR_TINT_ALPHA = 0.3;
 /** The pink of the liked heart. */
 export const PINK = "#d81b60";
 
@@ -279,7 +284,7 @@ export interface Appearance {
 }
 
 /** Every custom property and attribute `appearance` may set (so a change can clear the old ones). */
-export const APPEARANCE_VARS: readonly string[] = ["accent", "link-hover", "accent-a12", "accent-a45",
+export const APPEARANCE_VARS: readonly string[] = ["accent", "link-hover", "accent-a12", "accent-a30", "accent-a45",
   "heart-on", "heart-off"].reduce<string[]>((all, n) => all.concat(["--tt-" + n + "-l", "--tt-" + n + "-d"]), []);
 export const APPEARANCE_ATTRS: readonly string[] = ["data-accent", "data-heart-on", "data-heart-off", "data-logo"];
 
@@ -314,6 +319,7 @@ export function appearance(p: AppearancePrefs): Appearance {
       vars["--tt-accent" + x] = hex(rgb);
       vars["--tt-link-hover" + x] = hex(hslToRgb(hsl.h, hsl.s, hover));
       vars["--tt-accent-a12" + x] = rgba(rgb, 0.12);
+      vars["--tt-accent-a30" + x] = rgba(rgb, SIDEBAR_TINT_ALPHA);
       vars["--tt-accent-a45" + x] = rgba(rgb, 0.45);
     }
   }
