@@ -55,6 +55,7 @@ import type { ItemLink } from "./links.js";
 import { routeOf, type ListName } from "./router.js";
 import { seasonLabel } from "./shows.js";
 import { message, onReady, renderNav, requireUser, type MeUser } from "./session.js";
+import { songTitleAttrs } from "./playingmark.js";
 import { onLongPress, openMenu, type MenuItem } from "./touch.js";
 import { youtubeRows } from "./ytrows.js";
 import { canSearchYoutube, NO_YOUTUBE_RESULTS, PAGE_LIMIT, youtubeErrorText, youtubeSearchPath,
@@ -428,7 +429,7 @@ function rowElement(r: Row, n: number): HTMLTableRowElement {
     h("td", { class: "num muted" }, h("span", { class: "row-num", text: String(r.num ?? n) }), check),
     h("td", {}, coverCell(item)),
     h("td", {},
-      h("a", { href: itemPath(item.id), class: "row-title", text: item.title }),
+      h("a", { ...songTitleAttrs(item.id), href: itemPath(item.id), class: "row-title song-title", text: item.title }),
       h("div", { class: "muted small" }, item.artist ?? "", status)),
     h("td", { class: "small col-album", text: item.album ?? "" }),
     h("td", { class: "small muted col-added", text: dateText(r.addedAt) }),

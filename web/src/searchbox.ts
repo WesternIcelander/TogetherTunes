@@ -27,6 +27,7 @@ import {
 import { message, type Me } from "./session.js";
 import { findVideo, itemLinks, queueItem } from "./songmenu.js";
 import { menuIsOpen, openMenu, type MenuItem } from "./touch.js";
+import { songTitleAttrs } from "./playingmark.js";
 import { pickedText } from "./videosearch.js";
 import { youtubeRows } from "./ytrows.js";
 import { canSearchYoutube, DROPDOWN_YOUTUBE_LIMIT, queuedText, youtubeErrorText, youtubeSearchPath,
@@ -249,7 +250,8 @@ export class HeaderSearch {
     const li = h("li", { class: "search-drop-row", id: "app-search-row-" + i, role: "option", "data-item": item.id },
       cover(item),
       h("div", { class: "search-drop-text" },
-        h("a", { href: itemPath(item.id), class: "search-drop-title", tabindex: "-1", text: item.title }),
+        h("a", { ...songTitleAttrs(item.id), href: itemPath(item.id), class: "search-drop-title song-title", tabindex: "-1",
+          text: item.title }),
         h("div", { class: "muted small", text: item.artist ?? "" })),
       more);
     li.addEventListener("click", (ev) => {

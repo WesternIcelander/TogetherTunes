@@ -58,6 +58,7 @@ import { initialSoundHolder, soundHolderOnIdentity, soundHolderOnMessage, type S
 import { previewDuck } from "./volume.js";
 import { roomSearchButtons, roomSearchHeading, RoomSearchResults, roomYoutubeErrorText, roomYoutubeSearchPath,
   SEARCH_LIBRARY_LABEL, SEARCH_YOUTUBE_LABEL, youtubeRequestedText } from "./roomsearch.js";
+import { songTitleAttrs } from "./playingmark.js";
 import { NO_YOUTUBE_RESULTS, watchUrl, type YoutubeResult } from "./ytsearch.js";
 import { youtubeRows } from "./ytrows.js";
 
@@ -505,7 +506,7 @@ function searchPanel(buttons: { library: boolean; youtube: boolean }): HTMLEleme
       status.textContent = (item.title ?? "") + ": " + addedMessage(ack);
     }, (e) => { if (e !== CANCELLED) status.textContent = message(e); });
     li.append(h("div", { class: "grow" },
-      h("div", { class: "item-title" }, h("a", { href: itemPath(item.id), text: item.title }),
+      h("div", { class: "item-title" }, h("a", { ...songTitleAttrs(item.id), href: itemPath(item.id), text: item.title }),
         item.artist !== undefined ? h("div", { class: "muted small", text: item.artist }) : null),
       h("div", { class: "row" }, statusBadge(item.status),
         h("span", { class: "muted small num", text: formatDuration(item.durationMs) }))), add);

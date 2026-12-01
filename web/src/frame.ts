@@ -48,6 +48,7 @@ import { applyTheme } from "./themeclient.js";
 import { APPEARANCE_KEYS, applyAppearance } from "./appearanceclient.js";
 import { DEFAULT_APPEARANCE } from "./colour.js";
 import { offersNextEpisode } from "./shows.js";
+import { playingCss, playingSong, songTitleAttrs } from "./playingmark.js";
 import { MediaSessionSync, sessionPlan, type MediaSessionLike, type SessionMetadata } from "./mediasession.js";
 import { frameRect, layoutKey, overlayShown, overlaySvg, SHOW_QR_KEY, type OverlayLayout } from "./overlayshow.js";
 import { clickSelect, ENTRY_ACTION_LABELS, entryMenu, entryMessage, playlistClick, PLAYLIST_ACTION_LABELS, playlistMenu,
@@ -989,8 +990,23 @@ export class Frame {
     this.#drawPanel(room, s);
     if (this.#host.roomShown()) this.#drawRoomView(room, s);
     this.#drawPlayerBar(room, s);
+    this.#markPlaying(room, s);
     this.#applyNowView();
     this.#drawVideo();
+  }
+
+  /**
+   * The playing song's titles in the accent colour, in every list (playingmark.ts): one style element
+   * whose rule names the current item and entry, so lists drawn later are marked too.
+   */
+  #markPlaying(room: ShellRoom | undefined, s: RoomState | undefined): void {
+    const css = playingCss(playingSong(room !== undefined ? s?.current : undefined, room?.stopped() !== undefined));
+    let style = document.getElementById("playing-style");
+    if (style === null) {
+      style = h("style", { id: "playing-style" });
+      document.head.append(style);
+    }
+    if (style.textContent !== css) style.textContent = css;
   }
 
   /** The room view is what's on screen (shown, and no mobile pane over it). */
@@ -1097,9 +1113,17 @@ export class Frame {
     return h("div", { class: "entry-status small muted", text: ingestText(known?.state === "failed" ? undefined : known) });
   }
 
-  #entryText(item: RoomItem): HTMLElement {
+  /**
+   * Title and artist. `mark` says how the title takes the accent while its song plays (playingmark.ts):
+   * "item" (Recents, Earlier: every row of the item), a queue entry id (the queue panels: only the
+   * current entry's row), or "none" (the room view's title line, a player: always the text colour).
+   */
+  #entryText(item: RoomItem, mark: "item" | "none" | { entry: string } = "item"): HTMLElement {
+    const attrs = mark === "none" ? { class: "entry-title" }
+      : songTitleAttrs(item.id, typeof mark === "object" ? mark.entry : undefined);
+    if (mark !== "none") attrs["class"] = "entry-title " + attrs["class"];
     return h("div", { class: "entry-text" },
-      h("a", { class: "entry-title", href: itemPath(item.id), text: item.title ?? "(unknown item)" }),
+      h("a", { ...attrs, href: itemPath(item.id), text: item.title ?? "(unknown item)" }),
       item.artist !== undefined && item.artist !== "" ? h("div", { class: "muted small", text: item.artist }) : null);
   }
 
@@ -1132,7 +1156,7 @@ export class Frame {
     }
     const li = h("li", { class: "entry" + (e.pinned ? " pinned" : ""), "data-entry": e.entryId },
       cover(e.item, "cover entry-cover"),
-      h("div", { class: "grow" }, this.#entryText(e.item),
+      h("div", { class: "grow" }, this.#entryText(e.item, { entry: e.entryId }),
         e.pinned && !suggestion ? h("div", { class: "muted small", text: "Pinned" }) : null,
         this.#statusLine(room, e, b.retry)),
       actions);
@@ -1302,7 +1326,7 @@ export class Frame {
     if (canSkipNow(s.room.you)) actions.append(this.#iconButton(room, "skip", "Skip", { type: "next" }));
     const li = h("li", { class: "entry now-entry" },
       cover(c.item, "cover entry-cover"),
-      h("div", { class: "grow" }, this.#entryText(c.item), this.#statusLine(room, c, false)),
+      h("div", { class: "grow" }, this.#entryText(c.item, { entry: c.entryId }), this.#statusLine(room, c, false)),
       actions);
     this.#entryMenuButton(li, actions, c.item.title ?? "Now Playing",
       () => (canSkipNow(s.room.you) ? ["skip", "open"] : ["open"]) as EntryAction[],
@@ -2055,7 +2079,7 @@ export class Frame {
       title.hidden = !video || c === undefined;
       if (!title.hidden && c !== undefined && title.dataset["item"] !== c.item.id) {
         title.dataset["item"] = c.item.id;
-        title.replaceChildren(this.#entryText(c.item));
+        title.replaceChildren(this.#entryText(c.item, "none"));
       }
     }
   }

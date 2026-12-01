@@ -12,8 +12,9 @@
    * The accent colour (user settings → Preferences, colour.ts): a custom accent sets --tt-…-l (light) and
    * --tt-…-d (dark) on <html>, computed in script; without them each property falls back to today's look.
    * The links follow the accent; so do the drop lines and highlights, the trim handles and the crop
-   * frame's focus ring. The sliders, focus rings, selected tabs and the play buttons take the accent only
-   * when one is set (data-accent="custom"), otherwise they keep the browser's look. The hearts:
+   * frame's focus ring, and the title of the song playing in every list (playingmark.ts). The sliders,
+   * focus rings and selected tabs take the accent only when one is set (data-accent="custom"), otherwise
+   * they keep the browser's look; the play buttons never take it. The hearts:
    * --heart-on (filled, default pink) and --heart-off (empty, used only with data-heart-off).
    */
   --accent: var(--tt-accent-l, #0b57d0);
@@ -97,6 +98,46 @@ a:focus,
 button.link:hover,
 button.link:focus {
   color: var(--link-hover);
+}
+
+/*
+ * Links have no underline until hovered with the mouse (Siggi, 2026-12-01); on touch screens they stay
+ * without one. Keyboard focus shows the focus ring. :where() keeps both rules at the lowest
+ * specificity (Safari 14+), so links that set their own text-decoration (side links, logo, search
+ * dropdown, Now Playing title, button links, the current tab) keep theirs, also on hover.
+ */
+:where(a, button.link) {
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  :where(a, button.link):hover {
+    text-decoration: underline;
+  }
+}
+
+/*
+ * Song titles in lists (library views, playlists, search results, the queue, Recents, Earlier) are in
+ * the text colour; the playing song's title is in the accent, by the rule playingmark.ts writes into
+ * <style id="playing-style">. The player bar's and the Now Playing pane's titles: text colour always.
+ */
+a.song-title:link,
+a.song-title:visited,
+a.song-title:hover,
+a.song-title:focus,
+a.pb-title:link,
+a.pb-title:visited,
+a.pb-title:hover,
+a.pb-title:focus,
+a.m-np-title:link,
+a.m-np-title:visited,
+a.m-np-title:hover,
+a.m-np-title:focus,
+.rv-title a.entry-title:link,
+.rv-title a.entry-title:visited,
+.rv-title a.entry-title:hover,
+.rv-title a.entry-title:focus {
+  color: inherit;
 }
 
 /* The navigation's link to the page being shown: plain text colour, not a visited purple. */
@@ -380,7 +421,6 @@ button.link {
   border: none;
   padding: 0;
   font: inherit;
-  text-decoration: underline;
   cursor: pointer;
 }
 
@@ -845,8 +885,8 @@ body {
   display: block;
 }
 
-/* A custom accent (data-accent="custom") also colours the sliders, focus rings, selected tabs and the play
-   buttons; without one they keep the browser's look. accent-color: Safari 15.4+, best effort below. */
+/* A custom accent (data-accent="custom") also colours the sliders, focus rings and selected tabs; without one
+   they keep the browser's look. The play / pause buttons always stay in the text colour (Siggi, 2026-12-01). accent-color: Safari 15.4+, best effort below. */
 @supports (accent-color: red) {
   :root[data-accent="custom"] input[type="range"] {
     accent-color: var(--accent);
@@ -863,11 +903,6 @@ body {
 :root[data-accent="custom"] .tabs button[aria-selected="true"],
 :root[data-accent="custom"] .m-tabs button[aria-current="page"] {
   border-bottom-color: var(--accent);
-  color: var(--accent);
-}
-
-:root[data-accent="custom"] button.pb-play,
-:root[data-accent="custom"] button.m-np-play {
   color: var(--accent);
 }
 
