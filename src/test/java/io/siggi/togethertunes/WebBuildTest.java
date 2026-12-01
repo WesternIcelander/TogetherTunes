@@ -281,10 +281,33 @@ class WebBuildTest {
         }
         comments.appendTail(sb);
         String code = sb.toString();
+        // Feature queries: `@supports (accent-color: red) { … }` or `@supports selector(:focus-visible) { … }`.
+        // Inside one whose condition names the same feature, the feature is fine: a browser without it skips the block.
+        List<int[]> guards = new ArrayList<>();
+        List<String> guardConditions = new ArrayList<>();
+        Matcher supports = Pattern.compile("@supports\\b([^{]*)\\{").matcher(code);
+        while (supports.find()) {
+            int depth = 1;
+            int i = supports.end();
+            while (i < code.length() && depth > 0) {
+                char c = code.charAt(i++);
+                if (c == '{') depth++;
+                else if (c == '}') depth--;
+            }
+            guards.add(new int[] {supports.start(), i});
+            guardConditions.add(supports.group(1));
+        }
         List<String> found = new ArrayList<>();
         for (Map.Entry<String, Pattern> e : UNSUPPORTED_CSS.entrySet()) {
             Matcher m = e.getValue().matcher(code);
+            find:
             while (m.find()) {
+                for (int g = 0; g < guards.size(); g++) {
+                    if (m.start() >= guards.get(g)[0] && m.start() < guards.get(g)[1]
+                            && e.getValue().matcher(guardConditions.get(g) + ":").find()) {
+                        continue find;
+                    }
+                }
                 int line = 1;
                 for (int i = 0; i < m.start(); i++) {
                     if (code.charAt(i) == '\n') line++;
@@ -320,6 +343,12 @@ class WebBuildTest {
                 "button.link { color: LinkText; }")) {
             assertEquals(1, unsupportedCssFeatures("a.css", css).size(), css);
         }
+        // Guarded by a feature query naming the same feature: fine; another feature in it still counts.
+        assertEquals(List.of(), unsupportedCssFeatures("a.css",
+                "@supports (accent-color: red) {\n  :root[data-x] input { accent-color: var(--a); }\n}\n"
+                        + "@supports selector(:focus-visible) {\n  a:focus-visible { outline: 1px solid; }\n}"));
+        assertEquals(List.of("a.css:1: accent-color (Safari 15.4)"),
+                unsupportedCssFeatures("a.css", "@supports (display: grid) { input { accent-color: red; } }"));
         assertEquals(List.of("a.css:3: :has() (Safari 15.4)"),
                 unsupportedCssFeatures("a.css", "/* :has( and\n color-mix( in a comment */\nli:has(a) {}"));
         // Fine in Safari 15.0: custom properties, prefers-color-scheme, aspect-ratio, inset, gap,

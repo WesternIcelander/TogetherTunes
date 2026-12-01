@@ -421,6 +421,24 @@ class AppLoginApiTest {
                 authorizeJson(params(), "maybe"), admin)));
     }
 
+    /** The apps read and change the same preferences (accent, hearts, logo) with their bearer token. */
+    @Test
+    void preferencesWorkWithABearerToken() throws Exception {
+        String token = json(tokenForm(allow(admin), VERIFIER)).get("access_token").getAsString();
+        Map<String, String> bearer = Map.of("Authorization", "Bearer " + token);
+        HttpResponse<String> got = send("GET", "/api/me/settings", null, null, bearer);
+        assertEquals(200, got.statusCode(), got.body());
+        assertEquals("default", json(got).get("accent").getAsString());
+        assertEquals("pink", json(got).get("heartLiked").getAsString());
+        HttpResponse<String> patched = send("PATCH", "/api/me/settings",
+                "{\"accent\":{\"mode\":\"simple\",\"h\":200,\"s\":70},\"logo\":\"flat\"}", null, bearer);
+        assertEquals(200, patched.statusCode(), patched.body());
+        assertEquals(json(patched), call(200, "GET", "/api/me/settings", null, admin), "the same preferences as the web page");
+        HttpResponse<String> bad = send("PATCH", "/api/me/settings", "{\"logo\":\"round\"}", null, bearer);
+        assertEquals(400, bad.statusCode());
+        assertEquals("invalid_setting", errorCode(bad));
+    }
+
     @Test
     void onlyAUsersCookieSessionWithTheRightOriginAuthorizes() throws Exception {
         String body = authorizeJson(params(), "allow");

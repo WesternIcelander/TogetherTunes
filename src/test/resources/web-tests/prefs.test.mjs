@@ -7,11 +7,15 @@ import { pathToFileURL } from "node:url";
 const P = await import(pathToFileURL(process.env.PREFS_JS).href);
 
 test("parsing: defaults for anything missing or not understood", () => {
-  assert.deepEqual(P.parsePrefs(undefined), { doubleClickAlone: "play", webAudio: "auto", debug: false, theme: "system" });
-  assert.deepEqual(P.parsePrefs({ doubleClickAlone: "queue", webAudio: "off", debug: true, theme: "dark" }),
-    { doubleClickAlone: "queue", webAudio: "off", debug: true, theme: "dark" });
-  assert.deepEqual(P.parsePrefs({ doubleClickAlone: "x", webAudio: 1, debug: "yes", theme: "Dark", other: 1 }),
-    { doubleClickAlone: "play", webAudio: "auto", debug: false, theme: "system" });
+  assert.deepEqual(P.parsePrefs(undefined), { doubleClickAlone: "play", webAudio: "auto", debug: false, theme: "system",
+    accent: "default", heartLiked: "pink", heartUnliked: "text", logo: "default" });
+  assert.deepEqual(P.parsePrefs({ doubleClickAlone: "queue", webAudio: "off", debug: true, theme: "dark", accent: { mode: "simple", h: 1, s: 2 },
+    heartLiked: "accent", heartUnliked: "pink", logo: "flat" }),
+    { doubleClickAlone: "queue", webAudio: "off", debug: true, theme: "dark", accent: { mode: "simple", h: 1, s: 2 },
+      heartLiked: "accent", heartUnliked: "pink", logo: "flat" });
+  assert.deepEqual(P.parsePrefs({ doubleClickAlone: "x", webAudio: 1, debug: "yes", theme: "Dark", other: 1, accent: "pink",
+    heartLiked: { mode: "simple", h: 400, s: 1 }, heartUnliked: "blue", logo: "round" }),
+    { doubleClickAlone: "play", webAudio: "auto", debug: false, theme: "system", accent: "default", heartLiked: "pink", heartUnliked: "text", logo: "default" });
   assert.equal(P.parsePrefs({ theme: "light" }).theme, "light");
   assert.deepEqual(P.THEME_OPTIONS.map(([, label]) => label), ["Match System", "Light Mode", "Dark Mode"]);
   assert.deepEqual(P.THEME_OPTIONS.map(([v]) => v), ["system", "light", "dark"]);
@@ -22,8 +26,15 @@ test("patches carry only what changes", () => {
   assert.equal(P.prefsPatch(cur, {}), null);
   assert.equal(P.prefsPatch(cur, { webAudio: "auto" }), null);
   assert.deepEqual(P.prefsPatch(cur, { webAudio: "on", debug: false }), { webAudio: "on" });
-  assert.deepEqual(P.changedKeys(undefined, cur), ["doubleClickAlone", "webAudio", "debug", "theme"]);
+  assert.deepEqual(P.changedKeys(undefined, cur), ["doubleClickAlone", "webAudio", "debug", "theme", "accent", "heartLiked",
+    "heartUnliked", "logo"]);
   assert.deepEqual(P.changedKeys(cur, { ...cur, debug: true }), ["debug"]);
+  // Colours compare by value.
+  const blue = { ...cur, accent: { mode: "simple", h: 215, s: 85 } };
+  assert.deepEqual(P.changedKeys(blue, { ...blue, accent: { mode: "simple", h: 215, s: 85 } }), []);
+  assert.deepEqual(P.changedKeys(blue, { ...blue, accent: { mode: "simple", h: 216, s: 85 } }), ["accent"]);
+  assert.equal(P.prefsPatch(blue, { accent: { mode: "simple", h: 215, s: 85 } }), null);
+  assert.deepEqual(P.prefsPatch(blue, { accent: "default", logo: "flat" }), { accent: "default", logo: "flat" });
 });
 
 function store(initial, saveImpl) {

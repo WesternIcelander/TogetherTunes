@@ -607,7 +607,8 @@ class MeApiTest {
         HttpResponse<String> r = send("GET", "/api/me/settings", null, admin);
         assertEquals(200, r.statusCode(), r.body());
         assertEquals("no-store", r.headers().firstValue("Cache-Control").orElse(null));
-        assertEquals(JsonParser.parseString("{\"doubleClickAlone\":\"play\",\"webAudio\":\"auto\",\"debug\":false,\"theme\":\"system\"}"),
+        assertEquals(JsonParser.parseString("{\"doubleClickAlone\":\"play\",\"webAudio\":\"auto\",\"debug\":false,\"theme\":\"system\","
+                + "\"accent\":\"default\",\"heartLiked\":\"pink\",\"heartUnliked\":\"text\",\"logo\":\"default\"}"),
                 JsonParser.parseString(r.body()));
         assertEquals(0, count("SELECT COUNT(*) FROM user_settings"));
 
@@ -627,6 +628,17 @@ class MeApiTest {
         assertEquals("dark", patched.get("theme").getAsString());
         assertEquals("off", patched.get("webAudio").getAsString(), "other keys keep their value");
         assertEquals("dark", call(200, "GET", "/api/me/settings", null, admin).get("theme").getAsString());
+
+        patched = call(200, "PATCH", "/api/me/settings", "{\"accent\":{\"mode\":\"simple\",\"h\":30,\"s\":90},"
+                + "\"heartLiked\":\"accent\",\"heartUnliked\":{\"mode\":\"advanced\",\"light\":{\"h\":1,\"s\":2,\"b\":3},"
+                + "\"dark\":{\"h\":4,\"s\":5,\"b\":6}},\"logo\":\"flat\"}", admin);
+        assertEquals(JsonParser.parseString("{\"mode\":\"simple\",\"h\":30,\"s\":90}"), patched.get("accent"));
+        assertEquals("accent", patched.get("heartLiked").getAsString());
+        assertEquals(JsonParser.parseString("{\"mode\":\"advanced\",\"light\":{\"h\":1,\"s\":2,\"b\":3},"
+                + "\"dark\":{\"h\":4,\"s\":5,\"b\":6}}"), patched.get("heartUnliked"));
+        assertEquals("flat", patched.get("logo").getAsString());
+        assertEquals("dark", patched.get("theme").getAsString(), "other keys keep their value");
+        assertEquals(patched, call(200, "GET", "/api/me/settings", null, admin));
     }
 
     @Test
@@ -637,6 +649,13 @@ class MeApiTest {
         assertError("invalid_setting", call(400, "PATCH", "/api/me/settings", "{\"webAudio\":true}", admin));
         assertError("invalid_setting", call(400, "PATCH", "/api/me/settings", "{\"debug\":\"yes\"}", admin));
         assertError("invalid_setting", call(400, "PATCH", "/api/me/settings", "{\"debug\":null}", admin));
+        assertError("invalid_setting", call(400, "PATCH", "/api/me/settings", "{\"accent\":\"pink\"}", admin));
+        assertError("invalid_setting", call(400, "PATCH", "/api/me/settings",
+                "{\"accent\":{\"mode\":\"simple\",\"h\":360,\"s\":0}}", admin));
+        assertError("invalid_setting", call(400, "PATCH", "/api/me/settings",
+                "{\"heartLiked\":{\"mode\":\"simple\",\"h\":1,\"s\":0,\"extra\":1}}", admin));
+        assertError("invalid_setting", call(400, "PATCH", "/api/me/settings", "{\"heartUnliked\":\"blue\"}", admin));
+        assertError("invalid_setting", call(400, "PATCH", "/api/me/settings", "{\"logo\":\"tinted\"}", admin));
         // All or nothing: a valid key next to a bad one isn't saved either.
         assertError("invalid_setting", call(400, "PATCH", "/api/me/settings",
                 "{\"doubleClickAlone\":\"queue\",\"webAudio\":\"maybe\"}", admin));

@@ -124,6 +124,59 @@ abstract class UserSettingsContract {
     }
 
     @Test
+    void coloursAndLogoDefaultValidateAndRoundTrip() throws SQLException {
+        String jane = fixtures.user("jane", false);
+        UserSettings.Prefs d = settings.get(jane);
+        assertEquals(new com.google.gson.JsonPrimitive("default"), d.accent());
+        assertEquals(new com.google.gson.JsonPrimitive("pink"), d.heartLiked());
+        assertEquals(new com.google.gson.JsonPrimitive("text"), d.heartUnliked());
+        assertEquals("default", d.logo());
+
+        UserSettings.Prefs p = settings.patch(jane, json("{\"accent\":{\"s\":80,\"mode\":\"simple\",\"h\":120.0},"
+                + "\"heartLiked\":\"accent\",\"heartUnliked\":{\"mode\":\"advanced\",\"dark\":{\"b\":100,\"s\":0,\"h\":0},"
+                + "\"light\":{\"h\":359,\"s\":100,\"b\":0}},\"logo\":\"flat\"}"));
+        // Canonical form: fixed key order, whole numbers.
+        assertEquals("{\"mode\":\"simple\",\"h\":120,\"s\":80}", p.accent().toString());
+        assertEquals("\"accent\"", p.heartLiked().toString());
+        assertEquals("{\"mode\":\"advanced\",\"light\":{\"h\":359,\"s\":100,\"b\":0},\"dark\":{\"h\":0,\"s\":0,\"b\":100}}",
+                p.heartUnliked().toString());
+        assertEquals("flat", p.logo());
+        assertEquals(p, settings.get(jane));
+        assertEquals(new com.google.gson.Gson().toJsonTree(p.toJson()), new com.google.gson.Gson().toJsonTree(settings.get(jane).toJson()));
+        for (String ok : List.of("{\"heartLiked\":\"text\"}", "{\"heartUnliked\":\"pink\"}", "{\"accent\":\"default\"}",
+                "{\"logo\":\"default\"}", "{\"heartLiked\":{\"mode\":\"simple\",\"h\":0,\"s\":0}}")) {
+            settings.patch(jane, json(ok));
+        }
+        assertEquals(new UserSettings.Prefs("play", "auto", false, "system", new com.google.gson.JsonPrimitive("default"),
+                json("{\"mode\":\"simple\",\"h\":0,\"s\":0}"), new com.google.gson.JsonPrimitive("pink"), "default"),
+                settings.get(jane));
+
+        for (String bad : List.of(
+                "{\"accent\":\"pink\"}", "{\"accent\":\"accent\"}", "{\"heartLiked\":\"default\"}", "{\"logo\":\"tinted\"}",
+                "{\"accent\":null}", "{\"accent\":42}", "{\"logo\":true}",
+                "{\"accent\":{\"mode\":\"simple\",\"h\":360,\"s\":50}}",
+                "{\"accent\":{\"mode\":\"simple\",\"h\":-1,\"s\":50}}",
+                "{\"accent\":{\"mode\":\"simple\",\"h\":10,\"s\":101}}",
+                "{\"accent\":{\"mode\":\"simple\",\"h\":10.5,\"s\":50}}",
+                "{\"accent\":{\"mode\":\"simple\",\"h\":\"10\",\"s\":50}}",
+                "{\"accent\":{\"mode\":\"simple\",\"h\":10}}",
+                "{\"accent\":{\"mode\":\"simple\",\"h\":10,\"s\":50,\"b\":50}}",
+                "{\"accent\":{\"mode\":\"hsl\",\"h\":10,\"s\":50}}",
+                "{\"accent\":{\"h\":10,\"s\":50}}",
+                "{\"heartUnliked\":{\"mode\":\"advanced\",\"light\":{\"h\":1,\"s\":2,\"b\":3}}}",
+                "{\"heartUnliked\":{\"mode\":\"advanced\",\"light\":{\"h\":1,\"s\":2,\"b\":3},\"dark\":{\"h\":1,\"s\":2,\"b\":101}}}",
+                "{\"heartUnliked\":{\"mode\":\"advanced\",\"light\":{\"h\":1,\"s\":2,\"b\":3},\"dark\":{\"h\":1,\"s\":2}}}",
+                "{\"heartUnliked\":{\"mode\":\"advanced\",\"light\":{\"h\":1,\"s\":2,\"b\":3},\"dark\":{\"h\":1,\"s\":2,\"b\":3,\"x\":0}}}",
+                "{\"heartUnliked\":{\"mode\":\"advanced\",\"light\":{\"h\":1,\"s\":2,\"b\":3},\"dark\":[1,2,3]}}")) {
+            HttpError e = assertThrows(HttpError.class, () -> settings.patch(jane, json(bad)), bad);
+            assertEquals("invalid_setting", e.code(), bad);
+        }
+        String joe = fixtures.user("joe", false);
+        store(joe, "{\"accent\":{\"mode\":\"simple\",\"h\":400,\"s\":1},\"heartLiked\":\"blue\",\"logo\":\"x\"}");
+        assertEquals(UserSettings.Prefs.DEFAULTS, settings.get(joe), "stored values not understood read as the defaults");
+    }
+
+    @Test
     void invalidPatchesSaveNothing() throws SQLException {
         String jane = fixtures.user("jane", false);
         for (String bad : List.of("{\"doubleClickAlone\":\"skip\"}", "{\"webAudio\":\"ON\"}", "{\"debug\":1}",

@@ -8,10 +8,26 @@
    * relied on for either. Baseline: Safari 15.0 (custom properties and prefers-color-scheme are
    * fine; no light-dark(), color-mix() or nesting).
    */
-  --link: #0b57d0;
-  --link-visited: #6b3fa0;
-  --link-hover: #0842a0;
+  /*
+   * The accent colour (user settings → Preferences, colour.ts): a custom accent sets --tt-…-l (light) and
+   * --tt-…-d (dark) on <html>, computed in script; without them each property falls back to today's look.
+   * The links follow the accent; so do the drop lines and highlights, the trim handles and the crop
+   * frame's focus ring. The sliders, focus rings, selected tabs and the play buttons take the accent only
+   * when one is set (data-accent="custom"), otherwise they keep the browser's look. The hearts:
+   * --heart-on (filled, default pink) and --heart-off (empty, used only with data-heart-off).
+   */
+  --accent: var(--tt-accent-l, #0b57d0);
+  --link: var(--tt-accent-l, #0b57d0);
+  --link-visited: var(--tt-link-visited-l, #6b3fa0);
+  --link-hover: var(--tt-link-hover-l, #0842a0);
   --link-current: #1f1f1f;
+  --accent-line: var(--tt-accent-l, #2a7de1);
+  --accent-a12: var(--tt-accent-a12-l, rgba(42, 125, 225, 0.12));
+  --accent-a45: var(--tt-accent-a45-l, rgba(64, 140, 255, 0.45));
+  --accent-handle: var(--tt-accent-l, #2b6fd6);
+  --accent-focus: var(--tt-accent-l, #4a90e2);
+  --heart-on: var(--tt-heart-on-l, #d81b60);
+  --heart-off: var(--tt-heart-off-l, #d81b60);
   /*
    * The stacking order of what opens over the page, in one place: the header search's dropdown,
    * then popup menus (the ⋯ / right-click menus, also those opened from a dropdown row, and the
@@ -39,18 +55,34 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --link: #8ab4f8;
-    --link-visited: #c9a7f5;
-    --link-hover: #b3cefb;
+    --accent: var(--tt-accent-d, #8ab4f8);
+    --link: var(--tt-accent-d, #8ab4f8);
+    --link-visited: var(--tt-link-visited-d, #c9a7f5);
+    --link-hover: var(--tt-link-hover-d, #b3cefb);
     --link-current: #e8e8e8;
+    --accent-line: var(--tt-accent-d, #2a7de1);
+    --accent-a12: var(--tt-accent-a12-d, rgba(42, 125, 225, 0.12));
+    --accent-a45: var(--tt-accent-a45-d, rgba(64, 140, 255, 0.45));
+    --accent-handle: var(--tt-accent-d, #2b6fd6);
+    --accent-focus: var(--tt-accent-d, #4a90e2);
+    --heart-on: var(--tt-heart-on-d, #d81b60);
+    --heart-off: var(--tt-heart-off-d, #d81b60);
   }
 }
 
 :root[data-theme="dark"] {
-  --link: #8ab4f8;
-  --link-visited: #c9a7f5;
-  --link-hover: #b3cefb;
+  --accent: var(--tt-accent-d, #8ab4f8);
+  --link: var(--tt-accent-d, #8ab4f8);
+  --link-visited: var(--tt-link-visited-d, #c9a7f5);
+  --link-hover: var(--tt-link-hover-d, #b3cefb);
   --link-current: #e8e8e8;
+  --accent-line: var(--tt-accent-d, #2a7de1);
+  --accent-a12: var(--tt-accent-a12-d, rgba(42, 125, 225, 0.12));
+  --accent-a45: var(--tt-accent-a45-d, rgba(64, 140, 255, 0.45));
+  --accent-handle: var(--tt-accent-d, #2b6fd6);
+  --accent-focus: var(--tt-accent-d, #4a90e2);
+  --heart-on: var(--tt-heart-on-d, #d81b60);
+  --heart-off: var(--tt-heart-off-d, #d81b60);
 }
 
 a:link,
@@ -772,6 +804,58 @@ body {
   height: 2rem;
 }
 
+/* The flat logo (user settings → Preferences → Logo): img/logo-flat.svg in the accent colour, drawn as a
+   mask like the icons (-webkit-mask-*: Safari 15). The favicon and home-screen icon stay logo128.png. */
+.app-logo-flat {
+  display: none;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  background-color: var(--accent);
+  -webkit-mask-image: url("/img/logo-flat.svg");
+  mask-image: url("/img/logo-flat.svg");
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+:root[data-logo="flat"] .app-logo-mark {
+  display: none;
+}
+
+:root[data-logo="flat"] .app-logo-flat {
+  display: block;
+}
+
+/* A custom accent (data-accent="custom") also colours the sliders, focus rings, selected tabs and the play
+   buttons; without one they keep the browser's look. accent-color: Safari 15.4+, best effort below. */
+@supports (accent-color: red) {
+  :root[data-accent="custom"] input[type="range"] {
+    accent-color: var(--accent);
+  }
+}
+
+@supports selector(:focus-visible) {
+  :root[data-accent="custom"] :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+}
+
+:root[data-accent="custom"] .tabs button[aria-selected="true"],
+:root[data-accent="custom"] .m-tabs button[aria-current="page"] {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+}
+
+:root[data-accent="custom"] button.pb-play,
+:root[data-accent="custom"] button.m-np-play {
+  color: var(--accent);
+}
+
 .app-search {
   flex: 0 1 24rem;
 }
@@ -1027,8 +1111,13 @@ a.side-link[aria-current="page"] {
   font-weight: bold;
 }
 
-button.heart.on {
-  color: #d81b60;
+:root:not([data-heart-on="text"]) button.heart.on {
+  color: var(--heart-on);
+}
+
+/* The empty heart: the text colour unless the user picked another (user settings → Preferences). */
+:root[data-heart-off="custom"] button.heart:not(.on) {
+  color: var(--heart-off);
 }
 
 button.vote .num {
@@ -1413,7 +1502,8 @@ table.rooms td {
 }
 
 .output-retrying,
-.output-connecting {
+.output-connecting,
+.colour-warning {
   color: #9a6700;
 }
 
@@ -1428,7 +1518,8 @@ table.rooms td {
   }
 
   :root:not([data-theme="light"]) .output-retrying,
-  :root:not([data-theme="light"]) .output-connecting {
+  :root:not([data-theme="light"]) .output-connecting,
+  :root:not([data-theme="light"]) .colour-warning {
     color: #fdd663;
   }
 
@@ -1443,7 +1534,8 @@ table.rooms td {
 }
 
 :root[data-theme="dark"] .output-retrying,
-:root[data-theme="dark"] .output-connecting {
+:root[data-theme="dark"] .output-connecting,
+:root[data-theme="dark"] .colour-warning {
   color: #fdd663;
 }
 
@@ -1495,7 +1587,7 @@ table.rooms td {
   position: absolute;
   top: 0;
   bottom: 0;
-  background: rgba(64, 140, 255, 0.45);
+  background: var(--accent-a45);
 }
 .trim-handle {
   position: absolute;
@@ -1503,7 +1595,7 @@ table.rooms td {
   bottom: -0.3rem;
   width: 0.9rem;
   margin-left: -0.45rem;
-  background: #2b6fd6;
+  background: var(--accent-handle);
   border-radius: 3px;
   cursor: ew-resize;
 }
@@ -2266,8 +2358,8 @@ table.songs tbody tr {
     cursor: pointer;
   }
 
-  button.m-np-heart.on {
-    color: #d81b60;
+  :root:not([data-heart-on="text"]) button.m-np-heart.on {
+    color: var(--heart-on);
   }
 
   button.m-np-heart[hidden] {
@@ -2582,21 +2674,21 @@ table.songs tbody tr {
 /* Where a drop lands: a line above the row it goes before, or at the end of the list; a target
    without positions (a playlist in the sidebar) is highlighted. */
 .drop-before {
-  box-shadow: inset 0 2px 0 0 #2a7de1;
+  box-shadow: inset 0 2px 0 0 var(--accent-line);
 }
 
 table.songs tr.drop-before > td {
-  box-shadow: inset 0 2px 0 0 #2a7de1;
+  box-shadow: inset 0 2px 0 0 var(--accent-line);
 }
 
 .drop-end {
-  box-shadow: inset 0 -2px 0 0 #2a7de1;
+  box-shadow: inset 0 -2px 0 0 var(--accent-line);
 }
 
 .drop-target {
-  outline: 2px solid #2a7de1;
+  outline: 2px solid var(--accent-line);
   outline-offset: -2px;
-  background: rgba(42, 125, 225, 0.12);
+  background: var(--accent-a12);
 }
 
 /* The right panel's multi-select (queue and Recents rows; Shift / Ctrl / Cmd-click). */
@@ -3220,7 +3312,7 @@ td.user-avatar {
 }
 
 .crop-frame:focus {
-  outline: 3px solid #4a90e2;
+  outline: 3px solid var(--accent-focus);
   outline-offset: 2px;
 }
 
@@ -3461,4 +3553,110 @@ input.link-code {
 
 .cover.cover-video {
   background-image: var(--cover-video);
+}
+
+/* ------------------------------------------------------------------ colour settings (colourpicker.ts) */
+
+/* The accent and heart colours in user settings → Preferences: the option, a preview on the light and the dark
+   background side by side, and for Custom the swatches, Simple / Advanced and the sliders. */
+.colour-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0.25rem 0 0.5rem;
+}
+
+.colour-row {
+  gap: 0.5rem;
+}
+
+.colour-preview {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.colour-sample {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid rgba(128, 128, 128, 0.4);
+  border-radius: 0.3rem;
+}
+
+.colour-sample-mode {
+  font-size: 0.75rem;
+  opacity: 0.8;
+}
+
+.colour-sample-swatch {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+}
+
+.colour-sample-text {
+  font-weight: bold;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.colour-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.colour-custom[hidden],
+.colour-advanced[hidden],
+.colour-sliders[hidden],
+.colour-warning[hidden] {
+  display: none;
+}
+
+.colour-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+button.colour-swatch {
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border: 1px solid rgba(128, 128, 128, 0.6);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.colour-advanced {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.colour-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.form label.colour-slider {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr 2rem;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.colour-slider input {
+  width: 100%;
+  min-width: 0;
+}
+
+.colour-num {
+  text-align: right;
 }

@@ -1,6 +1,7 @@
 // The user settings (/account/; docs/ui.md#existing-features-in-the-new-ui), in tabs (the URL's hash):
 // - Preferences (`/api/me/settings` through the shared store, prefsclient.ts): double-click alone, Web
-//   Audio (applied at once to the room playing here) and debug mode;
+//   Audio (applied at once to the room playing here), debug mode, the Appearance, the accent colour, the
+//   heart colours (colourpicker.ts) and the logo;
 // - Account: profile picture (avatarui.ts), profile, password, the guest merge, linked logins (`/api/me/identities`; linking goes
 //   through `/auth/oidc/{slug}/start?intent=link`, which comes back here with `?linked=` or `?error=`);
 // - Sessions (`/api/me/sessions`) with revoke and "log out everywhere else", and API tokens
@@ -18,6 +19,8 @@ import { rememberPlaying, viewScope } from "./nav.js";
 import { copyField } from "./outputspanel.js";
 import { DOUBLE_CLICK_OPTIONS, parseTheme, THEME_OPTIONS, WEB_AUDIO_OPTIONS, type Prefs } from "./prefs.js";
 import { prefs } from "./prefsclient.js";
+import { accentHex, heartHex, LOGO_OPTIONS, parseAccent, parseHeart, parseLogo, type AccentPref } from "./colour.js";
+import { ColourField, type ColourValue } from "./colourpicker.js";
 import {
   canInvite, formValue, LOGIN_PAGE, message, onReady, onSubmit, renderNav, requireUser, type MeUser,
 } from "./session.js";
@@ -253,11 +256,49 @@ function fillSelect(select: HTMLSelectElement, options: readonly [string, string
   select.replaceChildren(...options.map(([v, label]) => h("option", { value: v, text: label })));
 }
 
+/** The colour fields (accent, filled heart, empty heart), made by setUpPrefs. */
+let colourFields: { accent: ColourField; heartLiked: ColourField; heartUnliked: ColourField } | undefined;
+
 function showPrefs(p: Prefs): void {
   element<HTMLSelectElement>("pref-doubleClickAlone").value = p.doubleClickAlone;
   element<HTMLSelectElement>("pref-webAudio").value = p.webAudio;
   element<HTMLInputElement>("pref-debug").checked = p.debug;
   element<HTMLSelectElement>("pref-theme").value = p.theme;
+  element<HTMLSelectElement>("pref-logo").value = p.logo;
+  if (colourFields !== undefined) {
+    currentAccent = p.accent;
+    colourFields.accent.show(p.accent);
+    colourFields.heartLiked.show(p.heartLiked);
+    colourFields.heartUnliked.show(p.heartUnliked);
+  }
+}
+
+/** The accent shown in the settings (the hearts' "Match accent" preview). */
+let currentAccent: AccentPref = "default";
+
+const HEART_CHOICES: readonly (readonly [string, string])[] = [["text", "Text colour"], ["pink", "Pink"],
+  ["accent", "Match accent"]];
+
+function makeColourFields(save: (patch: Partial<Prefs>) => void): NonNullable<typeof colourFields> {
+  const heartHexOf = (o: string, scheme: "light" | "dark"): string | undefined =>
+    heartHex(parseHeart(o, "text"), currentAccent, scheme);
+  const accent = new ColourField({
+    id: "pref-accent", label: "Accent colour", options: [["default", "Default"]], defaultOption: "default",
+    optionHex: (_o, scheme) => accentHex("default", scheme),
+    save: (v: ColourValue) => save({ accent: parseAccent(v) }),
+    help: "Links, selected tabs and highlights, the sliders, focus rings and the play buttons. Simple keeps a hue and"
+      + " saturation and picks a readable brightness for light and dark mode; Advanced sets each mode yourself.",
+  });
+  const heartLiked = new ColourField({
+    id: "pref-heartLiked", label: "Liked heart", options: HEART_CHOICES, defaultOption: "pink",
+    optionHex: heartHexOf, save: (v: ColourValue) => save({ heartLiked: parseHeart(v, "pink") }),
+  });
+  const heartUnliked = new ColourField({
+    id: "pref-heartUnliked", label: "Empty heart", options: HEART_CHOICES, defaultOption: "text",
+    optionHex: heartHexOf, save: (v: ColourValue) => save({ heartUnliked: parseHeart(v, "text") }),
+  });
+  element("pref-colours").replaceChildren(accent.root, heartLiked.root, heartUnliked.root);
+  return { accent, heartLiked, heartUnliked };
 }
 
 async function setUpPrefs(): Promise<void> {
@@ -268,6 +309,8 @@ async function setUpPrefs(): Promise<void> {
   fillSelect(dc, DOUBLE_CLICK_OPTIONS);
   fillSelect(wa, WEB_AUDIO_OPTIONS);
   fillSelect(theme, THEME_OPTIONS);
+  const logo = element<HTMLSelectElement>("pref-logo");
+  fillSelect(logo, LOGO_OPTIONS);
   const status = element("prefs-status");
   const error = element("prefs-error");
   element<HTMLFormElement>("prefs-form").addEventListener("submit", (ev) => ev.preventDefault());
@@ -290,6 +333,8 @@ async function setUpPrefs(): Promise<void> {
   wa.addEventListener("change", () => save({ webAudio: wa.value === "on" || wa.value === "off" ? wa.value : "auto" }));
   debug.addEventListener("change", () => save({ debug: debug.checked }));
   theme.addEventListener("change", () => save({ theme: parseTheme(theme.value) }));
+  logo.addEventListener("change", () => save({ logo: parseLogo(logo.value) }));
+  colourFields = makeColourFields(save);
   try {
     const p = await prefs.load();
     if (!VIEW.signal.aborted) showPrefs(p);

@@ -13,13 +13,15 @@ import java.util.Objects;
  * <ul>
  *   <li>{@code GET /api/me/settings} → {@code {"doubleClickAlone": "play"|"queue",
  *       "webAudio": "auto"|"on"|"off", "debug": boolean,
- *       "theme": "system"|"light"|"dark"}}, every key, defaults included.</li>
+ *       "theme": "system"|"light"|"dark", "accent": "default"|colour,
+ *       "heartLiked": "pink"|"text"|"accent"|colour, "heartUnliked": (the same, default "text"),
+ *       "logo": "default"|"flat"}}, every key, defaults included (colours: {@link UserSettings}).</li>
  *   <li>{@code PATCH /api/me/settings} with any subset of those keys → {@code 200} and all of
  *       them as in {@code GET}; {@code 400 unknown_setting}, {@code 400 invalid_setting} (nothing
  *       is saved then).</li>
  * </ul>
  * Users only: guests and anonymous callers get {@code 401 not_authenticated} (guests have no
- * settings). {@code Cache-Control: no-store}.
+ * settings). The same for session cookies and bearer tokens (the apps). {@code Cache-Control: no-store}.
  */
 public final class UserSettingsApi {
     private final UserSettings settings;

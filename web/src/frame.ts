@@ -45,6 +45,8 @@ import { listenerVolume } from "./volume.js";
 import { buildReport, recordEvent, stripQuery } from "./diagnostics.js";
 import { prefs } from "./prefsclient.js";
 import { applyTheme } from "./themeclient.js";
+import { APPEARANCE_KEYS, applyAppearance } from "./appearanceclient.js";
+import { DEFAULT_APPEARANCE } from "./colour.js";
 import { offersNextEpisode } from "./shows.js";
 import { MediaSessionSync, sessionPlan, type MediaSessionLike, type SessionMetadata } from "./mediasession.js";
 import { frameRect, layoutKey, overlayShown, overlaySvg, SHOW_QR_KEY, type OverlayLayout } from "./overlayshow.js";
@@ -214,6 +216,10 @@ export class Frame {
     // The Appearance (light/dark override): applied at once; a reset (logged out, another user)
     // follows the system without touching this browser's mirror.
     prefs.subscribe((p, changed) => { if (changed.indexOf("theme") >= 0) applyTheme(p.theme, prefs.get() !== undefined); });
+    // The accent, heart colours and logo: the same way.
+    prefs.subscribe((p, changed) => {
+      if (changed.some((k) => APPEARANCE_KEYS.indexOf(k) >= 0)) applyAppearance(p, prefs.get() !== undefined);
+    });
     byId("app-diagnostics").addEventListener("click", () => { void this.#sendDiagnostics(); });
     document.addEventListener("keydown", (ev) => {
       if (ev.key !== "Escape" || !this.#nowViewOpen() || ev.defaultPrevented) return;
@@ -565,8 +571,11 @@ export class Frame {
     if (now.kind !== "user" || before?.kind !== "user" || before.id !== now.id) prefs.reset();
     // The server's Appearance wins over the mirror index.html applied (also when it is the default,
     // which the store's change events leave out); guests and anonymous visitors follow the system.
-    if (user) prefs.load().then((p) => { applyTheme(p.theme, true); }, () => undefined);
-    else applyTheme("system", false);
+    if (user) prefs.load().then((p) => { applyTheme(p.theme, true); applyAppearance(p, true); }, () => undefined);
+    else {
+      applyTheme("system", false);
+      applyAppearance(DEFAULT_APPEARANCE, false);
+    }
     document.body.classList.toggle("signed-in", user);
     byId("app-sidebar").hidden = !user;
     byId("app-search").hidden = !user;

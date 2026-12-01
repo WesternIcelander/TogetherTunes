@@ -33,7 +33,16 @@ import java.util.Objects;
  *       diagnostics button).</li>
  *   <li>{@code theme}: {@code "system"} (default: follow the system's light/dark scheme),
  *       {@code "light"} or {@code "dark"}: the Appearance preference.</li>
+ *   <li>{@code accent}: {@code "default"} (default: today's link blues) or a colour (below): the accent
+ *       colour.</li>
+ *   <li>{@code heartLiked}: {@code "pink"} (default), {@code "text"}, {@code "accent"} or a colour: the
+ *       filled heart; {@code heartUnliked}: the same options, default {@code "text"}: the empty heart.</li>
+ *   <li>{@code logo}: {@code "default"} (the colour logo) or {@code "flat"} (the flat logo in the accent
+ *       colour).</li>
  * </ul>
+ * A colour is {@code {"mode":"simple","h":0–359,"s":0–100}} (the client derives each scheme's lightness,
+ * {@code docs/api.md#user-settings}) or {@code {"mode":"advanced","light":{"h":…,"s":…,"b":…},"dark":{…}}}
+ * (hue 0–359, saturation and brightness 0–100, HSB, used as given). Numbers are integers; no other keys.
  * A user without a row has the defaults. The row stores only the keys the user set; a stored value
  * that is missing or not understood (e.g. an option removed later) reads as the default.
  * {@link #patch} is all or nothing: an unknown key is {@code 400 unknown_setting}, a bad value
@@ -44,19 +53,43 @@ public final class UserSettings {
     public static final String WEB_AUDIO = "webAudio";
     public static final String DEBUG = "debug";
     public static final String THEME = "theme";
+    public static final String ACCENT = "accent";
+    public static final String HEART_LIKED = "heartLiked";
+    public static final String HEART_UNLIKED = "heartUnliked";
+    public static final String LOGO = "logo";
+
+    private static final List<String> KEYS = List.of(DOUBLE_CLICK_ALONE, WEB_AUDIO, DEBUG, THEME, ACCENT, HEART_LIKED,
+            HEART_UNLIKED, LOGO);
 
     private static final List<String> DOUBLE_CLICK_VALUES = List.of("play", "queue");
     private static final List<String> WEB_AUDIO_VALUES = List.of("auto", "on", "off");
     private static final List<String> THEME_VALUES = List.of("system", "light", "dark");
+    private static final List<String> ACCENT_VALUES = List.of("default");
+    private static final List<String> HEART_VALUES = List.of("text", "pink", "accent");
+    private static final List<String> LOGO_VALUES = List.of("default", "flat");
 
-    /** The effective preferences. */
-    public record Prefs(String doubleClickAlone, String webAudio, boolean debug, String theme) {
+    /**
+     * The effective preferences. {@code accent}, {@code heartLiked} and {@code heartUnliked} are a
+     * string option or a colour object, in their canonical form (see {@link #colour}).
+     */
+    public record Prefs(String doubleClickAlone, String webAudio, boolean debug, String theme,
+                        JsonElement accent, JsonElement heartLiked, JsonElement heartUnliked, String logo) {
         public static final Prefs DEFAULTS = new Prefs("play", "auto", false, "system");
 
         public Prefs {
             Objects.requireNonNull(doubleClickAlone);
             Objects.requireNonNull(webAudio);
             Objects.requireNonNull(theme);
+            Objects.requireNonNull(accent);
+            Objects.requireNonNull(heartLiked);
+            Objects.requireNonNull(heartUnliked);
+            Objects.requireNonNull(logo);
+        }
+
+        /** The first four preferences; the colours and the logo at their defaults. */
+        public Prefs(String doubleClickAlone, String webAudio, boolean debug, String theme) {
+            this(doubleClickAlone, webAudio, debug, theme, new JsonPrimitive("default"), new JsonPrimitive("pink"),
+                    new JsonPrimitive("text"), "default");
         }
 
         /** The API form: every key, defaults included. */
@@ -66,6 +99,10 @@ public final class UserSettings {
             m.put(WEB_AUDIO, webAudio);
             m.put(DEBUG, debug);
             m.put(THEME, theme);
+            m.put(ACCENT, accent.deepCopy());
+            m.put(HEART_LIKED, heartLiked.deepCopy());
+            m.put(HEART_UNLIKED, heartUnliked.deepCopy());
+            m.put(LOGO, logo);
             return m;
         }
     }
@@ -115,7 +152,7 @@ public final class UserSettings {
             }
             // Keep only the keys this version knows (drops leftovers of removed settings).
             JsonObject keep = new JsonObject();
-            for (String key : List.of(DOUBLE_CLICK_ALONE, WEB_AUDIO, DEBUG, THEME)) {
+            for (String key : KEYS) {
                 if (stored.has(key)) {
                     keep.add(key, stored.get(key));
                 }
@@ -163,10 +200,18 @@ public final class UserSettings {
         String webAudio = choice(stored.get(WEB_AUDIO), WEB_AUDIO_VALUES);
         Boolean debug = bool(stored.get(DEBUG));
         String theme = choice(stored.get(THEME), THEME_VALUES);
+        JsonElement accent = optionOrColour(stored.get(ACCENT), ACCENT_VALUES);
+        JsonElement heartLiked = optionOrColour(stored.get(HEART_LIKED), HEART_VALUES);
+        JsonElement heartUnliked = optionOrColour(stored.get(HEART_UNLIKED), HEART_VALUES);
+        String logo = choice(stored.get(LOGO), LOGO_VALUES);
         return new Prefs(doubleClick == null ? d.doubleClickAlone() : doubleClick,
                 webAudio == null ? d.webAudio() : webAudio,
                 debug == null ? d.debug() : debug,
-                theme == null ? d.theme() : theme);
+                theme == null ? d.theme() : theme,
+                accent == null ? d.accent() : accent,
+                heartLiked == null ? d.heartLiked() : heartLiked,
+                heartUnliked == null ? d.heartUnliked() : heartUnliked,
+                logo == null ? d.logo() : logo);
     }
 
     /** Checks every key and value of a patch; returns them (a {@code null} value is invalid). */
@@ -182,6 +227,17 @@ public final class UserSettings {
                 case DOUBLE_CLICK_ALONE -> requireChoice(key, value, DOUBLE_CLICK_VALUES);
                 case WEB_AUDIO -> requireChoice(key, value, WEB_AUDIO_VALUES);
                 case THEME -> requireChoice(key, value, THEME_VALUES);
+                case LOGO -> requireChoice(key, value, LOGO_VALUES);
+                case ACCENT, HEART_LIKED, HEART_UNLIKED -> {
+                    List<String> options = key.equals(ACCENT) ? ACCENT_VALUES : HEART_VALUES;
+                    JsonElement canonical = optionOrColour(value, options);
+                    if (canonical == null) {
+                        throw new HttpError(400, "invalid_setting", key + " must be one of "
+                                + String.join(", ", options) + ", or a colour");
+                    }
+                    valid.add(key, canonical);
+                    continue;
+                }
                 case DEBUG -> {
                     if (bool(value) == null) {
                         throw new HttpError(400, "invalid_setting", key + " must be true or false");
@@ -197,6 +253,97 @@ public final class UserSettings {
     private static void requireChoice(String key, JsonElement value, List<String> options) {
         if (choice(value, options) == null) {
             throw new HttpError(400, "invalid_setting", key + " must be one of " + String.join(", ", options));
+        }
+    }
+
+    /** One of {@code options} (as a string) or a colour in its canonical form; null when neither. */
+    private static JsonElement optionOrColour(JsonElement value, List<String> options) {
+        String option = choice(value, options);
+        if (option != null) {
+            return new JsonPrimitive(option);
+        }
+        return colour(value);
+    }
+
+    /**
+     * A colour in its canonical form (keys in a fixed order, integer numbers), or null when
+     * {@code value} isn't one: {@code {"mode":"simple","h","s"}} or
+     * {@code {"mode":"advanced","light":{"h","s","b"},"dark":{"h","s","b"}}}, no other keys.
+     */
+    static JsonObject colour(JsonElement value) {
+        if (!(value instanceof JsonObject o) || !(o.get("mode") instanceof JsonPrimitive mode) || !mode.isString()) {
+            return null;
+        }
+        JsonObject out = new JsonObject();
+        switch (mode.getAsString()) {
+            case "simple" -> {
+                if (o.size() != 3) {
+                    return null;
+                }
+                Integer h = integer(o.get("h"), 359);
+                Integer sat = integer(o.get("s"), 100);
+                if (h == null || sat == null) {
+                    return null;
+                }
+                out.addProperty("mode", "simple");
+                out.addProperty("h", h);
+                out.addProperty("s", sat);
+            }
+            case "advanced" -> {
+                if (o.size() != 3) {
+                    return null;
+                }
+                JsonObject light = hsb(o.get("light"));
+                JsonObject dark = hsb(o.get("dark"));
+                if (light == null || dark == null) {
+                    return null;
+                }
+                out.addProperty("mode", "advanced");
+                out.add("light", light);
+                out.add("dark", dark);
+            }
+            default -> {
+                return null;
+            }
+        }
+        return out;
+    }
+
+    private static JsonObject hsb(JsonElement value) {
+        if (!(value instanceof JsonObject o) || o.size() != 3) {
+            return null;
+        }
+        Integer h = integer(o.get("h"), 359);
+        Integer sat = integer(o.get("s"), 100);
+        Integer b = integer(o.get("b"), 100);
+        if (h == null || sat == null || b == null) {
+            return null;
+        }
+        JsonObject out = new JsonObject();
+        out.addProperty("h", h);
+        out.addProperty("s", sat);
+        out.addProperty("b", b);
+        return out;
+    }
+
+    /** A whole JSON number from 0 to {@code max}, else null. */
+    private static Integer integer(JsonElement value, int max) {
+        if (!(value instanceof JsonPrimitive p) || !p.isNumber()) {
+            return null;
+        }
+        java.math.BigDecimal d;
+        try {
+            d = p.getAsBigDecimal();
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if (d.signum() < 0 || d.compareTo(java.math.BigDecimal.valueOf(max)) > 0) {
+            return null;
+        }
+        try {
+            return d.intValueExact();
+        } catch (ArithmeticException e) {
+            return null; // not whole
         }
     }
 

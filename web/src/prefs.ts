@@ -1,10 +1,14 @@
 // The user's preferences (`GET`/`PATCH /api/me/settings`, docs/ui.md#existing-features-in-the-new-ui):
-// double-click behaviour alone, Web Audio, debug mode and the Appearance (theme.ts). Pure logic (no DOM): the store gets its
+// double-click behaviour alone, Web Audio, debug mode, the Appearance (theme.ts), and the accent colour, heart
+// colours and logo style (colour.ts). Pure logic (no DOM): the store gets its
 // loader and saver from prefsclient.ts, so it runs under Node in the tests (prefs.test.mjs).
 //
 // Changes apply at once: `set()` updates the cached value and tells the subscribers synchronously
 // (so a change event in the settings view is still a user gesture when the room's player rebuilds
 // its audio path), then saves; a failed save puts the old values back and tells them again.
+
+import { parseAccent, parseHeart, parseLogo, samePref, type AccentPref, type HeartPref,
+  type LogoPref } from "./colour.js";
 
 export type DoubleClickAlone = "play" | "queue";
 export type WebAudioPref = "auto" | "on" | "off";
@@ -15,15 +19,21 @@ export interface Prefs {
   webAudio: WebAudioPref;
   debug: boolean;
   theme: ThemePref;
+  accent: AccentPref;
+  heartLiked: HeartPref;
+  heartUnliked: HeartPref;
+  logo: LogoPref;
 }
 
 export type PrefKey = keyof Prefs;
 
 export const DEFAULT_PREFS: Readonly<Prefs> = {
   doubleClickAlone: "play", webAudio: "auto", debug: false, theme: "system",
+  accent: "default", heartLiked: "pink", heartUnliked: "text", logo: "default",
 };
 
-export const PREF_KEYS: readonly PrefKey[] = ["doubleClickAlone", "webAudio", "debug", "theme"];
+export const PREF_KEYS: readonly PrefKey[] = ["doubleClickAlone", "webAudio", "debug", "theme", "accent", "heartLiked",
+  "heartUnliked", "logo"];
 
 /** The choices of each select-type preference, with their labels. */
 export const DOUBLE_CLICK_OPTIONS: readonly [DoubleClickAlone, string][] = [
@@ -58,12 +68,16 @@ export function parsePrefs(raw: unknown): Prefs {
     webAudio: wa === "on" || wa === "off" ? wa : "auto",
     debug: r["debug"] === true,
     theme: parseTheme(r["theme"]),
+    accent: parseAccent(r["accent"]),
+    heartLiked: parseHeart(r["heartLiked"], "pink"),
+    heartUnliked: parseHeart(r["heartUnliked"], "text"),
+    logo: parseLogo(r["logo"]),
   };
 }
 
-/** The keys whose values differ (all keys when `before` is undefined). */
+/** The keys whose values differ (all keys when `before` is undefined; colours compared by value). */
 export function changedKeys(before: Prefs | undefined, after: Prefs): PrefKey[] {
-  return PREF_KEYS.filter((k) => before === undefined || before[k] !== after[k]);
+  return PREF_KEYS.filter((k) => before === undefined || !samePref(before[k], after[k]));
 }
 
 /** A patch with only the keys that change `current`; null when nothing changes. */
@@ -72,7 +86,7 @@ export function prefsPatch(current: Prefs, patch: Partial<Prefs>): Partial<Prefs
   let any = false;
   for (const k of PREF_KEYS) {
     const v = patch[k];
-    if (v === undefined || v === current[k]) continue;
+    if (v === undefined || samePref(v, current[k])) continue;
     (out as Record<string, unknown>)[k] = v;
     any = true;
   }

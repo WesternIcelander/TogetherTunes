@@ -88,6 +88,49 @@ class SettingsJsTest {
         assertPure("web/js/prefs.js");
         assertPure("web/js/invites.js");
         assertPure("web/js/theme.js");
+        assertPure("web/js/colour.js");
+    }
+
+    @Test
+    void colourUnitTestsPass() throws Exception {
+        NodeTests.run("colour.test.mjs", Map.of("COLOUR_JS", "web/js/colour.js"));
+    }
+
+    /**
+     * The accent colour, heart colours and logo: the settings' fields, applied by the frame, mirrored for
+     * index.html's head script (before the stylesheet), and main.css takes the accent from custom
+     * properties per scheme instead of hard-coded blues.
+     */
+    @Test
+    void accentHeartsAndLogoFollowThePreferences() throws Exception {
+        String html = NodeTests.view("view-account");
+        assertTrue(html.contains("id=\"pref-colours\""));
+        assertTrue(html.contains("id=\"pref-logo\""));
+        String account = read("web/js/account.js");
+        assertTrue(account.contains("new ColourField"));
+        assertTrue(account.contains("LOGO_OPTIONS"));
+        String frame = read("web/js/frame.js");
+        assertTrue(frame.contains("applyAppearance(p, true)"));
+        assertTrue(frame.contains("applyAppearance(DEFAULT_APPEARANCE, false)"));
+        String index = read("web/index.html");
+        int script = index.indexOf("localStorage.getItem(\"tt.appearance\")");
+        assertTrue(script > 0 && script < index.indexOf("/css/main.css"), "the head script runs before the stylesheet");
+        assertTrue(index.contains("class=\"app-logo-flat\""));
+        String css = read("web/css/main.css");
+        for (String blue : List.of("#2a7de1;", "#2b6fd6;", "#4a90e2;", "rgba(42, 125, 225, 0.12);", "rgba(64, 140, 255, 0.45);")) {
+            // Only as fallbacks of the accent properties.
+            int at = -1;
+            while ((at = css.indexOf(blue, at + 1)) >= 0) {
+                String line = css.substring(css.lastIndexOf('\n', at) + 1, css.indexOf('\n', at)).trim();
+                assertTrue(line.startsWith("--accent-") && line.contains("var(--tt-"), line);
+            }
+        }
+        assertFalse(css.contains("color: #d81b60"), "the hearts use --heart-on");
+        assertTrue(css.contains("--heart-on: var(--tt-heart-on-l, #d81b60);"));
+        assertTrue(css.contains("--heart-on: var(--tt-heart-on-d, #d81b60);"));
+        assertTrue(css.contains(":root[data-accent=\"custom\"] input[type=\"range\"] {\n    accent-color: var(--accent);"));
+        assertTrue(css.contains(":root[data-logo=\"flat\"] .app-logo-flat {\n  display: block;"));
+        assertTrue(css.contains("-webkit-mask-image: url(\"/img/logo-flat.svg\");"));
     }
 
     @Test

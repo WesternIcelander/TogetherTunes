@@ -4,9 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TogetherTunes</title>
-  <!-- The Appearance preference (theme.ts): the last value this browser applied, set before the
-       stylesheet so a forced light or dark page doesn't flash the other scheme first. -->
-  <script>try{var t=localStorage.getItem("tt.theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+  <!-- The Appearance preference (theme.ts) and the accent, heart colours and logo (colour.ts): the last values
+       this browser applied, set before the stylesheet so the page doesn't flash the other scheme or the old
+       colours first. tt.appearance holds the already computed custom properties and attributes. -->
+  <script>try{var r=document.documentElement,t=localStorage.getItem("tt.theme");if(t==="light"||t==="dark")r.setAttribute("data-theme",t);var a=JSON.parse(localStorage.getItem("tt.appearance")||"null"),k;if(a){for(k in a.vars)if(/^--tt-[a-z0-9-]+$/.test(k))r.style.setProperty(k,String(a.vars[k]));for(k in a.attrs)if(/^data-(accent|heart-on|heart-off|logo)$/.test(k))r.setAttribute(k,String(a.attrs[k]))}}catch(e){}</script>
   <!-- The logo (web/static/img/logo128.png) is also the tab icon and the home-screen icon for now. -->
   <link rel="icon" type="image/png" sizes="128x128" href="/img/logo128.png">
   <link rel="apple-touch-icon" href="/img/logo128.png">
@@ -24,7 +25,7 @@
          title once its own large title has scrolled away (frame.ts). -->
     <button type="button" id="m-back" class="m-back link" hidden>‹ <span id="m-back-label">Back</span></button>
     <span id="m-title" class="m-title" aria-hidden="true"></span>
-    <a class="app-logo" href="/" aria-label="TogetherTunes home"><img class="app-logo-mark" src="/img/logo128.png" alt="" width="128" height="128">
+    <a class="app-logo" href="/" aria-label="TogetherTunes home"><img class="app-logo-mark" src="/img/logo128.png" alt="" width="128" height="128"><span class="app-logo-flat" aria-hidden="true"></span>
       <span class="app-logo-text">TogetherTunes</span></a>
     <form id="app-search" class="app-search" action="/search" method="get" role="search" hidden>
       <input type="search" name="q" maxlength="200" placeholder="Search" aria-label="Search the whole server">
@@ -549,6 +550,12 @@
             <select id="pref-theme" name="theme"></select>
           </label>
           <small>Light or dark pages. Match System follows your device's setting.</small>
+          <!-- The accent colour and the two hearts (colourpicker.ts fills this), then the logo. -->
+          <div id="pref-colours" class="pref-colours"></div>
+          <label>Logo
+            <select id="pref-logo" name="logo"></select>
+          </label>
+          <small>The flat logo is drawn in your accent colour.</small>
           <label class="check"><input type="checkbox" id="pref-debug" name="debug"> Debug mode</label>
           <small>Shows a "Send diagnostics" button at the top of the page, which sends what the player did to the
             server log (for playback problems).</small>
