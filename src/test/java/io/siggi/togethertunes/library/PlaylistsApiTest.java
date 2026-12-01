@@ -436,6 +436,141 @@ class PlaylistsApiTest {
         assertEquals(List.of(likesId, b, c, a), playlistIds(alice));
     }
 
+    /** The fixed test vector, shared with the web's playlistedit.test.mjs. */
+    @Test
+    void orderHashTestVector() {
+        assertEquals("13a46c2adb3aefaa82db13c20adaf1a6b74dbf2400a22cc49b67aefd47dd177a",
+                Playlists.orderHash(List.of("item-1", "item-2", "item-1")));
+        assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                Playlists.orderHash(List.of()));
+    }
+
+    private static String hash(String... itemIds) {
+        return Playlists.orderHash(List.of(itemIds));
+    }
+
+    private String q(String... ids) {
+        StringBuilder b = new StringBuilder("[");
+        for (String id : ids) {
+            b.append(b.length() > 1 ? "," : "").append('"').append(id).append('"');
+        }
+        return b.append(']').toString();
+    }
+
+    /** Edits checked against the expected order hash (docs/api.md#playlist-order-hash). */
+    @Test
+    void editsCheckedAgainstOrderHash() throws Exception {
+        String s1 = item("One", "ready", null);
+        String s2 = item("Two", "ready", null);
+        String s3 = item("Three", "ready", null);
+        String p = json(call(alice, "POST", "/api/playlists", "{\"name\":\"Mix\"}")).get("id").getAsString();
+        String path = "/api/playlists/" + p + "/entries";
+        JsonObject got = json(call(alice, "GET", "/api/playlists/" + p, null));
+        assertEquals(hash(), got.get("hash").getAsString(), "GET carries the hash");
+
+        // add several at once: entryIds in the items' order, a match
+        HttpResponse<String> added = call(alice, "POST", path, "{\"itemIds\":" + q(s1, s2, s1)
+                + ",\"expectHash\":\"" + hash(s1, s2, s1) + "\"}");
+        assertEquals(201, added.statusCode(), added.body());
+        JsonObject a = json(added);
+        assertTrue(a.get("match").getAsBoolean(), added.body());
+        assertEquals(hash(s1, s2, s1), a.get("hash").getAsString());
+        assertFalse(a.has("playlist"));
+        List<String> ids = new ArrayList<>();
+        a.getAsJsonArray("entryIds").forEach(x -> ids.add(x.getAsString()));
+        assertEquals(entryIds(p), ids, "entryIds in the order of the request's items");
+        assertEquals(hash(s1, s2, s1), json(call(alice, "GET", "/api/playlists/" + p, null)).get("hash").getAsString());
+
+        // add one before an entry
+        HttpResponse<String> one = call(alice, "POST", path, "{\"itemId\":\"" + s3 + "\",\"beforeEntryId\":\""
+                + ids.get(1) + "\",\"expectHash\":\"" + hash(s1, s3, s2, s1) + "\"}");
+        assertEquals(201, one.statusCode(), one.body());
+        assertTrue(json(one).get("match").getAsBoolean());
+        String e3 = json(one).getAsJsonArray("entryIds").get(0).getAsString();
+        assertEquals(List.of(ids.get(0), e3, ids.get(1), ids.get(2)), entryIds(p));
+
+        // move: match
+        HttpResponse<String> moved = call(alice, "POST", path + "/move", "{\"entryIds\":[\"" + ids.get(0)
+                + "\"],\"beforeEntryId\":null,\"expectHash\":\"" + hash(s3, s2, s1, s1) + "\"}");
+        assertEquals(200, moved.statusCode(), moved.body());
+        assertTrue(json(moved).get("match").getAsBoolean(), moved.body());
+        assertFalse(json(moved).has("entries"));
+        // the move response without expectHash carries the hash too
+        HttpResponse<String> plain = call(alice, "POST", path + "/move", "{\"entryIds\":[\"" + e3
+                + "\"],\"beforeEntryId\":null}");
+        assertEquals(hash(s2, s1, s1, s3), json(plain).get("hash").getAsString());
+        assertEquals(4, json(plain).getAsJsonArray("entries").size());
+        // order now: e2(s2), e1(s1), e0(s1), e3(s3)
+
+        // remove: expectHash as a query parameter
+        HttpResponse<String> removed = call(alice, "DELETE", path + "/" + ids.get(1) + "?expectHash="
+                + hash(s1, s1, s3), null);
+        assertEquals(200, removed.statusCode(), removed.body());
+        assertTrue(json(removed).get("match").getAsBoolean());
+        assertFalse(json(removed).has("entryIds"));
+
+        // a change made meanwhile by another session: no match, the whole playlist comes back
+        assertEquals(201, call(alice, "POST", path, "{\"itemId\":\"" + s2 + "\"}").statusCode());
+        HttpResponse<String> stale = call(alice, "DELETE", path + "/" + ids.get(0) + "?expectHash=" + hash(s1, s3), null);
+        assertEquals(200, stale.statusCode(), stale.body());
+        JsonObject m = json(stale);
+        assertFalse(m.get("match").getAsBoolean());
+        assertEquals(hash(s1, s3, s2), m.get("hash").getAsString());
+        JsonObject pl = m.getAsJsonObject("playlist");
+        assertEquals(p, pl.get("id").getAsString());
+        assertEquals(hash(s1, s3, s2), pl.get("hash").getAsString());
+        assertEquals(3, pl.getAsJsonArray("entries").size());
+        assertEquals(entryIds(p).get(0), pl.getAsJsonArray("entries").get(0).getAsJsonObject().get("id").getAsString());
+
+        // without expectHash: as before
+        HttpResponse<String> old = call(alice, "POST", path, "{\"itemId\":\"" + s1 + "\"}");
+        assertEquals(201, old.statusCode());
+        assertTrue(json(old).has("item"), "the entry, as before");
+        assertEquals(204, call(alice, "DELETE", path + "/" + json(old).get("id").getAsString(), null).statusCode());
+        HttpResponse<String> many = call(alice, "POST", path, "{\"itemIds\":" + q(s3) + "}");
+        assertEquals(201, many.statusCode(), many.body());
+        assertEquals(1, json(many).getAsJsonArray("entryIds").size());
+        assertFalse(json(many).has("match"));
+
+        // validation; checked up front, so nothing is added
+        List<String> before = entryIds(p);
+        expectError(400, "invalid_expect_hash", call(alice, "POST", path, "{\"itemId\":\"" + s1
+                + "\",\"expectHash\":\"xyz\"}"));
+        expectError(400, "invalid_expect_hash", call(alice, "DELETE", path + "/" + before.get(0) + "?expectHash=ABC", null));
+        expectError(400, "invalid_item_ids", call(alice, "POST", path, "{\"itemIds\":[]}"));
+        expectError(400, "invalid_item_ids", call(alice, "POST", path, "{\"itemIds\":[\"\"]}"));
+        expectError(400, "invalid_item_id", call(alice, "POST", path, "{\"itemId\":\"" + s1 + "\",\"itemIds\":" + q(s1) + "}"));
+        expectError(404, "item_not_found", call(alice, "POST", path, "{\"itemIds\":" + q(s1, UuidV7.newId()) + "}"));
+        String clip = video("Clip");
+        HttpResponse<String> needs = call(alice, "POST", path, "{\"itemIds\":" + q(s1, clip) + "}");
+        expectError(409, "needs_classification", needs);
+        assertEquals(clip, json(needs).getAsJsonObject("error").get("itemId").getAsString());
+        assertEquals(before, entryIds(p), "nothing added");
+        // rights unchanged: someone else's playlist is missing
+        expectError(404, "playlist_not_found", call(bob, "POST", path, "{\"itemIds\":" + q(s1)
+                + ",\"expectHash\":\"" + hash() + "\"}"));
+        expectError(404, "playlist_not_found", call(bob, "DELETE", path + "/" + before.get(0) + "?expectHash=" + hash(), null));
+        expectError(404, "playlist_not_found", call(bob, "POST", path + "/move", "{\"entryIds\":[\"" + before.get(0)
+                + "\"],\"beforeEntryId\":null,\"expectHash\":\"" + hash() + "\"}"));
+        expectError(401, "not_authenticated", call(null, "POST", path, "{\"itemIds\":" + q(s1) + "}"));
+        assertEquals(before, entryIds(p));
+
+        // Liked Songs: like and unlike with expectHash (query parameter)
+        JsonObject likes = json(call(alice, "GET", "/api/me/likes", null));
+        assertEquals(hash(), likes.get("hash").getAsString());
+        HttpResponse<String> like = call(alice, "PUT", "/api/me/likes/" + s1 + "?expectHash=" + hash(s1), null);
+        assertEquals(201, like.statusCode(), like.body());
+        assertTrue(json(like).get("match").getAsBoolean());
+        assertEquals(1, json(like).getAsJsonArray("entryIds").size());
+        HttpResponse<String> like2 = call(alice, "PUT", "/api/me/likes/" + s2 + "?expectHash=" + hash(s1, s2), null);
+        assertFalse(json(like2).get("match").getAsBoolean(), "a like goes to the top");
+        assertEquals(hash(s2, s1), json(like2).getAsJsonObject("playlist").get("hash").getAsString());
+        HttpResponse<String> unlike = call(alice, "DELETE", "/api/me/likes/" + s2 + "?expectHash=" + hash(s1), null);
+        assertEquals(200, unlike.statusCode(), unlike.body());
+        assertTrue(json(unlike).get("match").getAsBoolean());
+        assertEquals(204, call(alice, "DELETE", "/api/me/likes/" + s1, null).statusCode(), "without: as before");
+    }
+
     private HttpResponse<String> conditional(String path, String etag) throws Exception {
         return http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + path))
                 .header("Authorization", "Bearer " + alice).header("If-None-Match", etag).GET().build(),

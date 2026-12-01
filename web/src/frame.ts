@@ -44,6 +44,7 @@ import { navigate, reloadPage, setFrame, type ShellRoom } from "./nav.js";
 import { listenerVolume } from "./volume.js";
 import { buildReport, recordEvent, stripQuery } from "./diagnostics.js";
 import { prefs } from "./prefsclient.js";
+import { rememberItem, type KnownItem } from "./playlistedit.js";
 import { applyTheme } from "./themeclient.js";
 import { APPEARANCE_KEYS, applyAppearance } from "./appearanceclient.js";
 import { DEFAULT_APPEARANCE } from "./colour.js";
@@ -1177,6 +1178,8 @@ export class Frame {
    */
   #draggableItem(li: HTMLElement, item: RoomItem, source: "queue" | "recents", entryId?: string, key?: string): void {
     if (this.#mobile()) return;
+    // A playlist view shows it at once when it is dropped there (playlistedit.ts).
+    rememberItem(item as unknown as KnownItem);
     li.dataset["item"] = item.id;
     if (entryId !== undefined) li.dataset["moveEntry"] = entryId;
     if (key !== undefined) {

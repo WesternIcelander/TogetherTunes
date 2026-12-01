@@ -94,9 +94,12 @@ public final class Playlists {
                            long updatedAt, String builtin, long version) {
     }
 
-    /** A playlist with its entries, in order. */
+    /**
+     * A playlist with its entries, in order, and its {@linkplain #orderHash order hash} (over the
+     * entries' item ids).
+     */
     public record PlaylistPage(String id, String name, String description, int entryCount, long createdAt,
-                               long updatedAt, String builtin, long version, List<Entry> entries) {
+                               long updatedAt, String builtin, long version, List<Entry> entries, String hash) {
     }
 
     /** One entry: its own id (the same item can be in a playlist more than once), the item, when added. */
@@ -398,8 +401,100 @@ public final class Playlists {
                 }
             }
         }
+        List<String> itemIds = new ArrayList<>(entries.size());
+        for (Entry e : entries) {
+            itemIds.add(e.item().id());
+        }
         return new PlaylistPage(p.id(), p.name(), p.description(), entries.size(), p.createdAt(),
-                p.updatedAt(), p.builtin(), p.version(), List.copyOf(entries));
+                p.updatedAt(), p.builtin(), p.version(), List.copyOf(entries), orderHash(itemIds));
+    }
+
+    /**
+     * A playlist's order hash ({@code docs/api.md#playlist-order-hash}): SHA-256, lower-case hex,
+     * over its entries' <b>item</b> ids in playlist order joined with {@code \n} (UTF-8; the empty
+     * playlist hashes the empty string). Item ids rather than entry ids, so a client can predict
+     * the hash after an add before it knows the new entries' ids. The web's {@code
+     * playlistedit.ts} computes the same.
+     */
+    public static String orderHash(List<String> itemIds) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(String.join("\n", itemIds).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(digest);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * The owner's playlist's item ids in playlist order (what {@link #orderHash} hashes).
+     *
+     * @throws HttpError {@code 404 playlist_not_found}
+     */
+    public List<String> itemOrder(String ownerId, String playlistId) throws SQLException {
+        return db.read(c -> {
+            if (!exists(c, ownerId, playlistId, false)) {
+                throw playlistNotFound();
+            }
+            List<String> out = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement("SELECT item_id FROM playlist_entries"
+                    + " WHERE playlist_id = ? ORDER BY position, id")) {
+                ps.setString(1, playlistId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        out.add(rs.getString(1));
+                    }
+                }
+            }
+            return out;
+        });
+    }
+
+    /** The id of the owner's Liked Songs (made now if it doesn't exist yet). */
+    public String likesPlaylistId(String ownerId) throws SQLException {
+        return db.write(c -> ensureLikes(c, ownerId));
+    }
+
+    /**
+     * Checks, before a several-item add changes anything, what can be known up front about each
+     * of {@code itemIds}: it exists ({@code 404 item_not_found}), it isn't a purged or failed
+     * upload ({@code 409 media_expired} / {@code item_failed}), and, without a classification,
+     * it doesn't need one ({@code 409 needs_classification} for the first that does). Errors that
+     * only show while adding (a YouTube refetch failing, the playlist filling up) can still stop
+     * an add part-way.
+     */
+    public void checkAddable(String ownerId, List<String> itemIds, Classify.Classification classification)
+            throws SQLException {
+        String needs = db.read(c -> {
+            for (String itemId : itemIds) {
+                try (PreparedStatement ps = c.prepareStatement("SELECT youtube_id, status FROM items WHERE id = ?")) {
+                    ps.setString(1, itemId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new HttpError(404, "item_not_found", "No such item");
+                        }
+                        if (rs.getString(1) == null && rs.getString(2).equals("purged")) {
+                            throw new HttpError(409, "media_expired",
+                                    "This item's media has expired; upload the file again to restore it");
+                        }
+                        if (rs.getString(1) == null && rs.getString(2).equals("failed")) {
+                            throw new HttpError(409, "item_failed", "This item failed to process; upload the file again");
+                        }
+                    }
+                }
+            }
+            if (classification == null) {
+                for (String itemId : itemIds) {
+                    if (Classify.needs(c, ownerId, itemId)) {
+                        return itemId;
+                    }
+                }
+            }
+            return null;
+        });
+        if (needs != null) {
+            throw Classify.needsClassification(db, needs);
+        }
     }
 
     private Playlist summary(Connection c, String ownerId, String playlistId) throws SQLException {

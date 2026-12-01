@@ -161,6 +161,7 @@ class DtoIpLeakTest {
             "io.siggi.togethertunes.library.Playlists$PlaylistPage",
             "io.siggi.togethertunes.library.PlaylistsApi$Containing",
             "io.siggi.togethertunes.library.PlaylistsApi$Liked",
+            "io.siggi.togethertunes.library.PlaylistsApi$AddedMany",
             "io.siggi.togethertunes.library.UserLibraries$UserPage",
             "io.siggi.togethertunes.library.UserLibraries$UserSummary",
             "io.siggi.togethertunes.rooms.AloneSessions$Session",
@@ -926,6 +927,11 @@ class DtoIpLeakTest {
         var likedCtor = Class.forName("io.siggi.togethertunes.library.PlaylistsApi$Liked").getDeclaredConstructors()[0];
         likedCtor.setAccessible(true);
         produced.add(likedCtor.newInstance(true));
+        // POST /api/playlists/{id}/entries with itemIds
+        var addedManyCtor = Class.forName("io.siggi.togethertunes.library.PlaylistsApi$AddedMany")
+                .getDeclaredConstructors()[0];
+        addedManyCtor.setAccessible(true);
+        produced.add(addedManyCtor.newInstance(List.of("entry-1", "entry-2")));
         UserLibraries userLibraries = new UserLibraries(database, library, playlists);
         UserLibraries.UserPage browse = userLibraries.users(null, null, UserLibraries.LIST_MAX);
         produced.add(browse);

@@ -30,6 +30,11 @@
 // (sort=, order=); a playlist is sorted here. Only on # ascending can a playlist be reordered by
 // dragging; sorted otherwise, drops from elsewhere go to its end. The sort is remembered per list in
 // localStorage.
+// Edits of an own playlist (and Liked Songs) show at once (rules in the DOM-free playlistedit.ts): an
+// add, a move or a remove changes the rows straight away and is sent with the hash the list should
+// have afterwards; on a match nothing more happens, otherwise the server's list replaces the rows (in
+// place); a refused change reloads the list in place and shows the error. Adds from files or links
+// finish later and reload the list in place.
 import { prefs } from "./prefsclient.js";
 import { openAddLink, openAddLinkTo } from "./addlink.js";
 import { api, ApiError } from "./api.js";
@@ -41,7 +46,10 @@ import { contentScrollTop, formatDuration, h, icon, scrollContentTo } from "./do
 import { coverNoneClass } from "./icons.js";
 import { ariaSort, canReorder, COLUMN_LABELS, DEFAULT_SORT, nextSort, parseSort, serializeSort, sortableColumns,
   sortArrow, sortParams, sortRows, sortStorageKey, type SortColumn, type SortState } from "./listsort.js";
-import { itemPath, mediaPath, type ItemSummary, type LibraryEntry, type Page, type PlaylistDetail } from "./media.js";
+import { itemPath, mediaPath, type ItemStatus, type ItemSummary, type LibraryEntry, type Page,
+  type PlaylistDetail } from "./media.js";
+import type { MediaType } from "./mediatypes.js";
+import { knownItem, PlaylistEdits, rememberItem, type EditAnswer, type EditEntry, type EditRequest } from "./playlistedit.js";
 import { clickSelect, doubleClickAction, OPEN_CLICK_DELAY_MS, selectionText, songMenuEntries, toggleKey,
   type DoubleClickAction, type SongList } from "./interactions.js";
 import { findVideo, itemLinks, queueItem } from "./songmenu.js";
@@ -65,7 +73,10 @@ import { canSearchYoutube, NO_YOUTUBE_RESULTS, PAGE_LIMIT, youtubeErrorText, you
 interface Row {
   item: ItemSummary;
   addedAt?: number;
-  /** The playlist entry's id (playlists and Liked Songs). */
+  /**
+   * The playlist entry's row key (playlists and Liked Songs): its entry id, or a local key while an
+   * add isn't answered yet (playlistedit.ts).
+   */
   entryId?: string;
   /** The number shown in # (a playlist's entry: its place in the playlist); else the row's place. */
   num?: number;
@@ -86,7 +97,7 @@ let loadMore: (() => Promise<void>) | undefined;
 let shownRows = 0;
 /** The items of the rows shown, by row key (its number). */
 const rowItems: Record<string, ItemSummary> = {};
-/** The playlist entry ids of the rows shown, by row key (playlists and Liked Songs). */
+/** The playlist entries' keys (playlistedit.ts) of the rows shown, by row key (playlists and Liked Songs). */
 const rowEntries: Record<string, string> = {};
 /** The Select mode (touch): on; and what is selected (row keys; on the desktop by click, too). */
 let selecting = false;
@@ -136,6 +147,12 @@ function saveSort(key: string, s: SortState): void {
 function chooseSort(column: SortColumn): void {
   listSort = nextSort(listSort, column);
   if (sortKey !== undefined) saveSort(sortKey, listSort);
+  if (editing !== undefined) {
+    // A playlist is sorted here: drawn again from its rows, no reload.
+    drawHead();
+    redraw();
+    return;
+  }
   restart();
 }
 
@@ -271,12 +288,20 @@ async function doubleClick(item: Song, how?: DoubleClickAction): Promise<void> {
 async function removeRow(key: string, item: ItemSummary, what: "removeFromPlaylist" | "unlike" | "removeFromLibrary"):
     Promise<void> {
   showError("");
+  const entryKey = rowEntries[key];
+  if (what !== "removeFromLibrary" && editing !== undefined && entryKey !== undefined) {
+    // Shown at once; sent from the queue (an unlike in Liked Songs goes through /api/me/likes).
+    if (editing.edits.apply({ kind: "remove", key: entryKey })) {
+      redraw();
+      void pump();
+    }
+    return;
+  }
   try {
     if (what === "removeFromPlaylist") {
-      const entryId = rowEntries[key];
-      if (listPlaylistId === undefined || entryId === undefined) return;
+      if (listPlaylistId === undefined || entryKey === undefined) return;
       await api("DELETE", "/api/playlists/" + encodeURIComponent(listPlaylistId) + "/entries/"
-        + encodeURIComponent(entryId));
+        + encodeURIComponent(entryKey));
     } else if (what === "unlike") {
       await api("DELETE", "/api/me/likes/" + encodeURIComponent(item.id));
     } else {
@@ -418,6 +443,7 @@ function rowElement(r: Row, n: number): HTMLTableRowElement {
   const item = r.item;
   const key = String(n);
   rowItems[key] = item;
+  rememberItem(item as unknown as { id: string });
   if (r.entryId !== undefined) rowEntries[key] = r.entryId;
   const status = item.status === "ready" ? null
     : h("span", { class: "muted small", text: " · " + (item.status === "failed" ? "Failed" : item.status) });
@@ -502,7 +528,7 @@ function rowDragLinks(key: string): string[] {
     .map((i) => location.origin + itemPath(i.id));
 }
 
-/** The open playlist's entry ids, in order. */
+/** The open playlist's entry keys, in order. */
 function entryOrder(): string[] {
   return Array.from(element("list-rows").querySelectorAll<HTMLTableRowElement>("tr[data-entry]"))
     .map((tr) => tr.dataset["entry"] ?? "");
@@ -565,13 +591,19 @@ function playlistDropZone(shown: PlaylistDetail): void {
         return;
       }
       const what = playlistDrop({ playlistId: p.id, inView: true, ordered: canReorder(listSort) }, d.payload);
+      const ed = editing;
       if (what.kind === "move") {
-        if (moveIsNoop(entryOrder(), what.entryIds, d.before)) return;
-        api("POST", "/api/playlists/" + encodeURIComponent(p.id) + "/entries/move",
-          { entryIds: what.entryIds, beforeEntryId: d.before })
-          .then(() => restart(), showError);
+        if (moveIsNoop(entryOrder(), what.entryIds, d.before) || ed === undefined) return;
+        if (ed.edits.apply({ kind: "move", keys: what.entryIds, before: d.before })) {
+          redraw();
+          void pump();
+        }
       } else if (what.kind === "add") {
-        void addToPlaylist(p.id, what.itemIds, d.before).then(() => { restart(); refreshLibrary(); });
+        if (ed === undefined) {
+          void addToPlaylist(p.id, what.itemIds, d.before).then(() => { restart(); refreshLibrary(); });
+          return;
+        }
+        addShown(ed, what.itemIds, d.before);
       }
     },
   }, signal);
@@ -826,21 +858,188 @@ async function showOneShow(name: string): Promise<void> {
 async function showPlaylist(p: PlaylistDetail & { owner?: { name: string } }, own: boolean): Promise<void> {
   songList = !own ? "othersPlaylist" : p.builtin === "likes" ? "liked" : "playlist";
   listPlaylistId = own ? p.id : undefined;
-  const rows = sortRows(p.entries.map((e, i) => ({ item: e.item, addedAt: e.addedAt, entryId: e.id, num: i + 1 })),
+  const rows = playlistRows(p);
+  editing = own ? { p, edits: new PlaylistEdits(rows, p.builtin === "likes") } : undefined;
+  drawPlaylist(p, own, rows);
+}
+
+/** A playlist's entries as rows of the edit model (keyed by entry id). */
+function playlistRows(p: PlaylistDetail): PlaylistRow[] {
+  return p.entries.map((e) => ({ key: e.id, entryId: e.id, itemId: e.item.id, item: e.item, addedAt: e.addedAt }));
+}
+
+/** Draws a playlist's header, actions and `rows` (in the list's sort) into the (empty) list. */
+function drawPlaylist(p: PlaylistDetail & { owner?: { name: string } }, own: boolean, rows: readonly PlaylistRow[]): void {
+  const items = rows.map((r) => r.item);
+  const sorted = sortRows(rows.map((r, i): Row => ({ item: r.item, addedAt: r.addedAt, entryId: r.key, num: i + 1 })),
     listSort, (r) => ({ ...r.item, addedAt: r.addedAt }));
-  setHead(p.name, songCount(p.entries.length) + " · " + formatTotal(totalDuration(p.entries.map((e) => e.item)))
+  setHead(p.name, songCount(rows.length) + " · " + formatTotal(totalDuration(items))
     + (p.owner !== undefined ? " · " + p.owner.name + "'s playlist" : ""));
-  const first = p.entries[0];
-  if (first !== undefined && first.item.status === "ready") {
-    element("list-cover").replaceWith(coverCell(first.item, "cover list-cover", "list-cover", true));
-  }
+  const first = rows[0];
+  element("list-cover").replaceWith(first !== undefined
+    ? coverCell(first.item, "cover list-cover", "list-cover", true)
+    : h("div", { class: "cover list-cover " + coverNoneClass(undefined), "aria-hidden": "true", id: "list-cover" }));
   const actions: HTMLElement[] = [];
   if (own) actions.push(addFromLinkButton(p.id, () => restart()));
-  if (own && p.entries.length > 0) actions.push(addAllButtons(p.id));
+  if (own && rows.length > 0) actions.push(addAllButtons(p.id));
   element("list-actions").replaceChildren(...actions);
   if (own && !mobile()) playlistDropZone(p);
-  appendRows(rows);
+  appendRows(sorted);
   setEmpty(own ? "This playlist is empty. Add songs from a link." : "This playlist is empty.");
+}
+
+// ------------------------------------------------------------------ edits shown at once (playlistedit.ts)
+
+/** A row of the playlist being edited. */
+interface PlaylistRow extends EditEntry {
+  item: ItemSummary;
+  addedAt: number;
+}
+
+/** The own playlist (or Liked Songs) shown, and its edits. */
+let editing: { p: PlaylistDetail; edits: PlaylistEdits<PlaylistRow> } | undefined;
+/** The queue of edits is being sent. */
+let pumping = false;
+/** A reload asked for while edits were being sent: done once they are. */
+let restartWaiting = false;
+/** Rows were added for items this page knew nothing about: the list is reloaded once the edits are sent. */
+let unknownAdded = false;
+
+/** Draws the playlist being edited again from its rows shown, in place (scroll position kept). */
+function redraw(): void {
+  const ed = editing;
+  if (ed === undefined || VIEW.signal.aborted) return;
+  const scrollY = contentScrollTop();
+  shownRows = 0;
+  for (const k of Object.keys(rowItems)) delete rowItems[k];
+  for (const k of Object.keys(rowEntries)) delete rowEntries[k];
+  selection.clear();
+  anchor = undefined;
+  element("list-rows").replaceChildren();
+  drawPlaylist(ed.p, true, ed.edits.shown);
+  scrollContentTo(scrollY);
+}
+
+/** An item to show for a dropped id: a row's here, one seen elsewhere on the page, or a stand-in. */
+function itemFor(ed: { edits: PlaylistEdits<PlaylistRow> }, id: string): ItemSummary {
+  const here = ed.edits.shown.find((r) => r.itemId === id);
+  if (here !== undefined) return here.item;
+  const k = knownItem(id);
+  if (k === undefined) unknownAdded = true;
+  const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+  return {
+    id,
+    kind: k?.["kind"] === "video" ? "video" : "audio",
+    title: str(k?.title) ?? "…",
+    artist: str(k?.["artist"]),
+    album: str(k?.["album"]),
+    durationMs: typeof k?.["durationMs"] === "number" ? k["durationMs"] as number : undefined,
+    source: k?.["source"] === "youtube" ? "youtube" : "upload",
+    status: (str(k?.["status"]) ?? "ready") as ItemStatus,
+    presentAsAudio: k?.["presentAsAudio"] === true,
+    mediaType: (str(k?.["mediaType"]) ?? "audio") as MediaType,
+  };
+}
+
+/** Songs dropped on the playlist: shown at once before `before` (null: at the end), then sent as one add. */
+function addShown(ed: NonNullable<typeof editing>, itemIds: readonly string[], before: string | null): void {
+  let ids = itemIds.slice();
+  if (ed.p.builtin === "likes") {
+    // Liked Songs holds each song once: the ones already liked stay where they are.
+    ids = ids.filter((id, i) => ids.indexOf(id) === i && !ed.edits.shown.some((r) => r.itemId === id));
+    if (ids.length === 0) {
+      notice("Already in Liked Songs.");
+      return;
+    }
+  }
+  const now = Date.now();
+  const entries = ids.map((id): PlaylistRow => ({ key: ed.edits.localKey(), itemId: id, item: itemFor(ed, id), addedAt: now }));
+  if (ed.edits.apply({ kind: "add", entries, before })) {
+    notice(songCount(entries.length) + " added.");
+    redraw();
+    void pump();
+  }
+}
+
+/** Sends one edit with its expected hash; the server's answer. */
+function sendEdit(p: PlaylistDetail, r: EditRequest<PlaylistRow>): Promise<EditAnswer<PlaylistDetail>> {
+  const base = "/api/playlists/" + encodeURIComponent(p.id) + "/entries";
+  const q = "?expectHash=" + encodeURIComponent(r.expectHash);
+  switch (r.kind) {
+    case "add":
+      return api("POST", base, { itemIds: r.itemIds, ...(r.beforeEntryId !== null ? { beforeEntryId: r.beforeEntryId } : {}),
+        expectHash: r.expectHash });
+    case "move":
+      return api("POST", "/api/playlists/" + encodeURIComponent(p.id) + "/entries/move", { entryIds: r.entryIds, beforeEntryId: r.beforeEntryId, expectHash: r.expectHash });
+    case "remove":
+      return p.builtin === "likes"
+        ? api("DELETE", "/api/me/likes/" + encodeURIComponent(r.itemId) + q)
+        : api("DELETE", base + "/" + encodeURIComponent(r.entryId) + q);
+  }
+}
+
+/**
+ * Sends the queued edits one after another. A match needs nothing more; a mismatch shows the
+ * server's list (with the edits still queued on top); a refusal reloads the list in place and shows
+ * the error (an add that needs a media type is added again one song at a time, asking for it).
+ */
+async function pump(): Promise<void> {
+  const ed = editing;
+  if (ed === undefined || pumping) return;
+  pumping = true;
+  let changedLibrary = false;
+  try {
+    for (;;) {
+      if (editing !== ed || VIEW.signal.aborted) return;
+      const req = await ed.edits.next();
+      if (req === undefined) break;
+      let answer: EditAnswer<PlaylistDetail>;
+      try {
+        answer = await sendEdit(ed.p, req);
+      } catch (e) {
+        if (editing !== ed) return;
+        ed.edits.failed();
+        restartWaiting = true;
+        if (req.kind === "add" && e instanceof ApiError && e.code === "needs_classification") {
+          await addToPlaylist(ed.p.id, req.itemIds, req.beforeEntryId);
+          changedLibrary = true;
+        } else {
+          showError(e);
+        }
+        break;
+      }
+      if (editing !== ed) return;
+      if (req.kind !== "move") changedLibrary = true;
+      if (answer.match) {
+        ed.edits.matched(answer.entryIds);
+      } else if (answer.playlist !== undefined) {
+        ed.p = answer.playlist;
+        ed.edits.replaced(playlistRows(answer.playlist));
+        redraw();
+      } else {
+        ed.edits.failed();
+        restartWaiting = true;
+        break;
+      }
+    }
+  } finally {
+    pumping = false;
+    if (changedLibrary) refreshLibrary();
+  }
+  if (editing !== ed || VIEW.signal.aborted) return;
+  // Changes made meanwhile (say, while an add asked for a media type) are sent before any reload.
+  if (ed.edits.pending > 0) {
+    void pump();
+    return;
+  }
+  if (unknownAdded) {
+    unknownAdded = false;
+    restartWaiting = true;
+  }
+  if (restartWaiting) {
+    restartWaiting = false;
+    restart();
+  }
 }
 
 async function showLiked(): Promise<void> {
@@ -898,6 +1097,12 @@ async function show(): Promise<void> {
  * neither flashes empty nor jumps to the top.
  */
 function restart(retrying = false): void {
+  // Edits being sent finish first (pump() reloads once they are).
+  if (editing !== undefined && (pumping || editing.edits.pending > 0)) {
+    restartWaiting = true;
+    return;
+  }
+  editing = undefined;
   shownRows = 0;
   for (const k of Object.keys(rowEntries)) delete rowEntries[k];
   setSelecting(false);

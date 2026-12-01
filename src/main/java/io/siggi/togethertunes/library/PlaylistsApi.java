@@ -8,6 +8,7 @@ import io.siggi.togethertunes.auth.Actor;
 import io.siggi.togethertunes.auth.ActorResolver;
 import io.siggi.togethertunes.http.ETags;
 import io.siggi.togethertunes.http.HttpError;
+import io.siggi.togethertunes.http.Json;
 import io.siggi.togethertunes.http.Request;
 import io.siggi.togethertunes.http.Response;
 import io.siggi.togethertunes.http.Router;
@@ -40,7 +41,7 @@ import java.util.Set;
  *       playlist_not_found}, {@code 409 before_playlist_not_found}, {@code 409 builtin_playlist}
  *       (Liked Songs stays first).</li>
  *   <li>{@code GET /api/playlists/{id}} → the playlist with {@code "entries": [entry]} in
- *       order.</li>
+ *       order and its order {@code "hash"} ({@link Playlists#orderHash}).</li>
  *   <li>{@code PATCH /api/playlists/{id}} {@code {"name"?, "description"?}} → the playlist;
  *       {@code description} {@code null} or blank removes it. {@code 409 builtin_playlist}.</li>
  *   <li>{@code DELETE /api/playlists/{id}} → {@code 204}; {@code 409 builtin_playlist}.</li>
@@ -53,7 +54,12 @@ import java.util.Set;
  *       failed upload), a purged or failed YouTube item is fetched again (needs
  *       {@code library.youtube}: {@code 403 feature_disabled} with {@code ytdlp.enabled} off,
  *       {@code 422 youtube_failed}), {@code 409 before_entry_not_found},
- *       {@code 409 playlist_full}.</li>
+ *       {@code 409 playlist_full}. Or {@code "itemIds": [id…]} instead of {@code itemId}: several
+ *       items in one change, in that order (the same item may repeat; {@code 400
+ *       invalid_item_ids}), each classified with the one {@code mediaType} where needed; checked
+ *       up front ({@code 404 item_not_found}, {@code 409 media_expired} / {@code item_failed} /
+ *       {@code needs_classification} change nothing) → {@code {"entryIds": [id…]}} in the items'
+ *       order.</li>
  *   <li>{@code PATCH /api/playlists/{id}/entries/{entryId}} {@code {"beforeEntryId": id|null}} →
  *       the entry, moved before that entry, or to the end for {@code null}. {@code 404
  *       entry_not_found}, {@code 409 before_entry_not_found}.</li>
@@ -73,6 +79,13 @@ import java.util.Set;
  *       {@code DELETE /api/me/likes/{itemId}} → {@code 204} (liked or not; the item stays in the
  *       library).</li>
  * </ul>
+ * <b>Expected order hash</b> ({@code docs/api.md#playlist-order-hash}): the add, the move, the
+ * remove and like / unlike take {@code expectHash} (in the body of the {@code POST}s, as a query
+ * parameter of {@code DELETE} and {@code PUT}): the change is applied as without it, and the answer
+ * is {@code {"hash", "match": true}} (plus {@code "entryIds"} for an add) when the playlist's order
+ * now hashes to it, else {@code {"hash", "match": false, "playlist": {…as GET…}}}. {@code 400
+ * invalid_expect_hash} unless 64 lower-case hex digits.
+ * <p>
  * A playlist is {@code {"id", "name", "description"?, "entryCount", "createdAt", "updatedAt",
  * "builtin"?, "version"}} ({@link Playlists.Playlist#version}) ({@code builtin}: {@code "likes"} for Liked Songs);
  * an entry is {@code {"id", "item": {…as in the library…}, "addedAt"}}. Body errors: {@code 400
@@ -83,9 +96,10 @@ import java.util.Set;
  */
 public final class PlaylistsApi {
     private static final Set<String> PLAYLIST_FIELDS = Set.of("name", "description");
-    private static final Set<String> ADD_FIELDS = Set.of("itemId", "beforeEntryId", "mediaType", "show");
+    private static final Set<String> ADD_FIELDS = Set.of("itemId", "itemIds", "beforeEntryId", "mediaType", "show",
+            "expectHash");
     private static final Set<String> MOVE_FIELDS = Set.of("beforeEntryId");
-    private static final Set<String> MOVE_MANY_FIELDS = Set.of("entryIds", "beforeEntryId");
+    private static final Set<String> MOVE_MANY_FIELDS = Set.of("entryIds", "beforeEntryId", "expectHash");
     private static final Set<String> ORDER_FIELDS = Set.of("playlistIds", "beforePlaylistId");
     private static final Set<String> LIKE_FIELDS = Set.of("mediaType", "show");
 
@@ -199,15 +213,111 @@ public final class PlaylistsApi {
         Actor.User user = user(request);
         JsonObject body = request.readJson(JsonObject.class);
         fields(body, ADD_FIELDS);
+        String expect = expectHash(body.get("expectHash"));
+        String before = string(body.get("beforeEntryId"), "invalid_before_entry_id");
+        String playlistId = request.pathParam("id");
+        Classify.Classification classification = Classify.of(body);
+        if (body.has("itemIds")) {
+            if (body.has("itemId")) {
+                throw new HttpError(400, "invalid_item_id", "Send itemId or itemIds, not both");
+            }
+            // Several items, one change: in order, before that entry (or at the end). Checked up
+            // front so a missing item or a needed classification changes nothing.
+            List<String> itemIds = itemIds(body.get("itemIds"));
+            playlists.checkAddable(user.userId(), itemIds, classification);
+            List<String> entryIds = new ArrayList<>(itemIds.size());
+            boolean created = false;
+            for (String itemId : itemIds) {
+                Playlists.Added added = playlists.add(user, playlistId, itemId, before, classification,
+                        () -> policy.requireYoutube(user, null));
+                entryIds.add(added.entry().id());
+                created |= added.created();
+            }
+            response.header("Cache-Control", "no-store");
+            if (expect == null) {
+                response.json(created ? 201 : 200, new AddedMany(entryIds));
+            } else {
+                response.json(created ? 201 : 200, checked(user, playlistId, expect, entryIds));
+            }
+            return;
+        }
         String itemId = string(body.get("itemId"), "invalid_item_id");
         if (itemId == null) {
             throw new HttpError(400, "invalid_item_id", "itemId is required");
         }
-        String before = string(body.get("beforeEntryId"), "invalid_before_entry_id");
-        Playlists.Added added = playlists.add(user, request.pathParam("id"), itemId, before, Classify.of(body),
+        Playlists.Added added = playlists.add(user, playlistId, itemId, before, classification,
                 () -> policy.requireYoutube(user, null));
         response.header("Cache-Control", "no-store");
-        response.json(added.created() ? 201 : 200, added.entry());
+        if (expect == null) {
+            response.json(added.created() ? 201 : 200, added.entry());
+        } else {
+            response.json(added.created() ? 201 : 200, checked(user, playlistId, expect, List.of(added.entry().id())));
+        }
+    }
+
+    /** {@code POST /api/playlists/{id}/entries} with {@code itemIds} and no {@code expectHash}. */
+    record AddedMany(List<String> entryIds) {
+    }
+
+    /**
+     * The answer to a change sent with {@code expectHash} ({@code docs/api.md#playlist-order-hash}):
+     * {@code {"hash", "match": true, "entryIds"?}} when the playlist's order now hashes to it, else
+     * {@code {"hash", "match": false, "playlist"}} with the whole playlist (as {@code GET}).
+     */
+    private JsonObject checked(Actor.User user, String playlistId, String expect, List<String> entryIds)
+            throws Exception {
+        String hash = Playlists.orderHash(playlists.itemOrder(user.userId(), playlistId));
+        JsonObject out = new JsonObject();
+        if (hash.equals(expect)) {
+            out.addProperty("hash", hash);
+            out.addProperty("match", true);
+            if (entryIds != null) {
+                out.add("entryIds", Json.GSON.toJsonTree(entryIds));
+            }
+            return out;
+        }
+        Playlists.PlaylistPage page = playlists.get(user.userId(), playlistId);
+        out.addProperty("hash", page.hash());
+        out.addProperty("match", false);
+        out.add("playlist", Json.GSON.toJsonTree(page));
+        return out;
+    }
+
+    /** {@code expectHash}: absent (the old answers) or 64 lower-case hex digits; else {@code 400 invalid_expect_hash}. */
+    private static String expectHash(JsonElement e) {
+        if (e == null || e.isJsonNull()) {
+            return null;
+        }
+        if (!(e instanceof JsonPrimitive p) || !p.isString()) {
+            throw new HttpError(400, "invalid_expect_hash", "expectHash must be a string");
+        }
+        return expectHash(p.getAsString());
+    }
+
+    private static String expectHash(String s) {
+        if (s == null || s.isEmpty()) {
+            return null;
+        }
+        if (!s.matches("[0-9a-f]{64}")) {
+            throw new HttpError(400, "invalid_expect_hash", "expectHash must be a SHA-256 in lower-case hex");
+        }
+        return s;
+    }
+
+    /** {@code itemIds}: 1..{@value Playlists#MAX_ENTRIES} non-blank strings (the same item may repeat). */
+    private static List<String> itemIds(JsonElement e) {
+        if (!(e instanceof JsonArray array) || array.isEmpty() || array.size() > Playlists.MAX_ENTRIES) {
+            throw new HttpError(400, "invalid_item_ids", "itemIds must be a list of 1.." + Playlists.MAX_ENTRIES + " ids");
+        }
+        List<String> out = new ArrayList<>(array.size());
+        for (JsonElement x : array) {
+            String id = string(x, "invalid_item_ids");
+            if (id == null) {
+                throw new HttpError(400, "invalid_item_ids", "The ids must not be empty");
+            }
+            out.add(id);
+        }
+        return out;
     }
 
     private void order(Request request, Response response) throws Exception {
@@ -233,10 +343,25 @@ public final class PlaylistsApi {
             throw new HttpError(400, "invalid_before_entry_id",
                     "beforeEntryId is required (an entry id, or null for the end)");
         }
+        String expect = expectHash(body.get("expectHash"));
         Playlists.PlaylistPage page = playlists.moveEntries(user.userId(), request.pathParam("id"), ids,
                 string(body.get("beforeEntryId"), "invalid_before_entry_id"));
         response.header("Cache-Control", "no-store");
-        response.json(page);
+        if (expect == null) {
+            response.json(page);
+        } else if (page.hash().equals(expect)) {
+            // The page was read once the move committed: its hash is the order now.
+            JsonObject out = new JsonObject();
+            out.addProperty("hash", page.hash());
+            out.addProperty("match", true);
+            response.json(out);
+        } else {
+            JsonObject out = new JsonObject();
+            out.addProperty("hash", page.hash());
+            out.addProperty("match", false);
+            out.add("playlist", Json.GSON.toJsonTree(page));
+            response.json(out);
+        }
     }
 
     private void containing(Request request, Response response) throws Exception {
@@ -275,16 +400,28 @@ public final class PlaylistsApi {
             fields(body, LIKE_FIELDS);
             classification = Classify.of(body);
         }
+        String expect = expectHash(request.query("expectHash"));
         Playlists.Added added = playlists.like(user, request.pathParam("itemId"), classification,
                 () -> policy.requireYoutube(user, null));
         response.header("Cache-Control", "no-store");
-        response.json(added.created() ? 201 : 200, added.entry());
+        if (expect == null) {
+            response.json(added.created() ? 201 : 200, added.entry());
+        } else {
+            response.json(added.created() ? 201 : 200, checked(user, playlists.likesPlaylistId(user.userId()), expect,
+                    List.of(added.entry().id())));
+        }
     }
 
     private void unlike(Request request, Response response) throws Exception {
         Actor.User user = user(request);
+        String expect = expectHash(request.query("expectHash"));
         playlists.unlike(user.userId(), request.pathParam("itemId"));
-        response.empty(204);
+        if (expect == null) {
+            response.empty(204);
+        } else {
+            response.header("Cache-Control", "no-store");
+            response.json(checked(user, playlists.likesPlaylistId(user.userId()), expect, null));
+        }
     }
 
     private static boolean noBody(Request request) {
@@ -329,10 +466,16 @@ public final class PlaylistsApi {
 
     private void removeEntry(Request request, Response response) throws Exception {
         Actor.User user = user(request);
+        String expect = expectHash(request.query("expectHash"));
         if (!playlists.remove(user.userId(), request.pathParam("id"), request.pathParam("entryId"))) {
             throw new HttpError(404, "entry_not_found", "No such entry in this playlist");
         }
-        response.empty(204);
+        if (expect == null) {
+            response.empty(204);
+        } else {
+            response.header("Cache-Control", "no-store");
+            response.json(checked(user, request.pathParam("id"), expect, null));
+        }
     }
 
     private static void fields(JsonObject body, Set<String> allowed) {
