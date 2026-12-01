@@ -386,9 +386,11 @@ class WebBuildTest {
     @Test
     void linksHaveTheirOwnColoursInLightAndDarkMode() throws IOException {
         String css = read("web/css/main.css");
-        for (String s : List.of("--link:", "--link-visited:", "--link-current:", "@media (prefers-color-scheme: dark)",
+        for (String s : List.of("--link:", "--link-current:", "@media (prefers-color-scheme: dark)",
                 "a:visited", "color: var(--link)", "nav a[aria-current=\"page\"]")) {
             assertTrue(css.contains(s), s);
         }
+        // Visited links keep the link colour (Siggi, 2026-12-01).
+        assertFalse(css.contains("--link-visited"), "no visited-link colour of its own");
     }
 }

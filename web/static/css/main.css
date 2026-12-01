@@ -18,7 +18,6 @@
    */
   --accent: var(--tt-accent-l, #0b57d0);
   --link: var(--tt-accent-l, #0b57d0);
-  --link-visited: var(--tt-link-visited-l, #6b3fa0);
   --link-hover: var(--tt-link-hover-l, #0842a0);
   --link-current: #1f1f1f;
   --accent-line: var(--tt-accent-l, #2a7de1);
@@ -57,7 +56,6 @@
   :root:not([data-theme="light"]) {
     --accent: var(--tt-accent-d, #8ab4f8);
     --link: var(--tt-accent-d, #8ab4f8);
-    --link-visited: var(--tt-link-visited-d, #c9a7f5);
     --link-hover: var(--tt-link-hover-d, #b3cefb);
     --link-current: #e8e8e8;
     --accent-line: var(--tt-accent-d, #2a7de1);
@@ -73,7 +71,6 @@
 :root[data-theme="dark"] {
   --accent: var(--tt-accent-d, #8ab4f8);
   --link: var(--tt-accent-d, #8ab4f8);
-  --link-visited: var(--tt-link-visited-d, #c9a7f5);
   --link-hover: var(--tt-link-hover-d, #b3cefb);
   --link-current: #e8e8e8;
   --accent-line: var(--tt-accent-d, #2a7de1);
@@ -90,8 +87,9 @@ button.link {
   color: var(--link);
 }
 
+/* Visited links keep the link colour (Siggi, 2026-12-01): browser history doesn't recolour them. */
 a:visited {
-  color: var(--link-visited);
+  color: var(--link);
 }
 
 a:hover,

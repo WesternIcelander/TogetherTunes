@@ -140,7 +140,7 @@ test("the defaults set nothing (today's look)", () => {
   assert.deepEqual(C.appearance(C.DEFAULT_APPEARANCE), { vars: {}, attrs: {} });
 });
 
-test("a custom accent: the colour, hover, visited and the translucent highlights per scheme", () => {
+test("a custom accent: the colour, hover and the translucent highlights per scheme", () => {
   const a = C.appearance({ accent: { mode: "simple", h: 120, s: 80 }, heartLiked: "pink", heartUnliked: "text", logo: "default" });
   assert.deepEqual(a.attrs, { "data-accent": "custom" });
   assert.equal(a.vars["--tt-accent-l"], "#0f8a0f");
@@ -150,12 +150,7 @@ test("a custom accent: the colour, hover, visited and the translucent highlights
   const lum = (h) => C.luminance(C.parseHex(h));
   assert.ok(lum(a.vars["--tt-link-hover-l"]) < lum(a.vars["--tt-accent-l"]), "hover is darker on light");
   assert.ok(lum(a.vars["--tt-link-hover-d"]) > lum(a.vars["--tt-accent-d"]), "hover is lighter on dark");
-  for (const scheme of ["light", "dark"]) {
-    const x = scheme === "light" ? "-l" : "-d";
-    const visited = C.parseHex(a.vars["--tt-link-visited" + x]);
-    assert.ok(C.contrast(visited, C.BACKGROUND[scheme]) >= 4.5, "visited stays readable");
-    assert.equal(Math.round(C.rgbToHsl(visited).h), 170, "visited: the hue turned 50°");
-  }
+  assert.equal(a.vars["--tt-link-visited-l"], undefined, "visited links keep the link colour");
   for (const k of Object.keys(a.vars)) assert.ok(C.APPEARANCE_VARS.includes(k), k);
 });
 

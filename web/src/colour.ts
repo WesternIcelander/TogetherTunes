@@ -279,7 +279,7 @@ export interface Appearance {
 }
 
 /** Every custom property and attribute `appearance` may set (so a change can clear the old ones). */
-export const APPEARANCE_VARS: readonly string[] = ["accent", "link-hover", "link-visited", "accent-a12", "accent-a45",
+export const APPEARANCE_VARS: readonly string[] = ["accent", "link-hover", "accent-a12", "accent-a45",
   "heart-on", "heart-off"].reduce<string[]>((all, n) => all.concat(["--tt-" + n + "-l", "--tt-" + n + "-d"]), []);
 export const APPEARANCE_ATTRS: readonly string[] = ["data-accent", "data-heart-on", "data-heart-off", "data-logo"];
 
@@ -309,15 +309,10 @@ export function appearance(p: AppearancePrefs): Appearance {
       const x = suffix(scheme);
       const rgb = colourRgb(accent, scheme);
       const hsl = rgbToHsl(rgb);
-      const readable = contrast(rgb, BACKGROUND[scheme]) >= MIN_CONTRAST;
-      // Hover: a little further from the background; visited: the hue turned 50° (blue → purple, as the
-      // default), kept readable when the accent is.
+      // Hover: a little further from the background. Visited links keep the link colour (no own value).
       const hover = clamp(Math.round(hsl.l) + (scheme === "light" ? -12 : 12), 0, 100);
-      const vh = (Math.round(hsl.h) + 50) % 360;
-      const vl = readable ? readableLightness(vh, hsl.s, hsl.l, scheme) : Math.round(hsl.l);
       vars["--tt-accent" + x] = hex(rgb);
       vars["--tt-link-hover" + x] = hex(hslToRgb(hsl.h, hsl.s, hover));
-      vars["--tt-link-visited" + x] = hex(hslToRgb(vh, hsl.s, vl));
       vars["--tt-accent-a12" + x] = rgba(rgb, 0.12);
       vars["--tt-accent-a45" + x] = rgba(rgb, 0.45);
     }
