@@ -79,6 +79,33 @@ export interface ClickPlan {
   then: "restore" | "unlock";
 }
 
+/**
+ * The holder's listener mute, told to the person's other windows (`sound.muted`, docs/api.md): sent
+ * right after this window becomes the holder (every `sound {holder: true}`, also after a reconnect)
+ * and on every change while it holds the sound; never by a window that doesn't hold it. Each call
+ * returns the value to send now, or undefined.
+ */
+export class HolderMuteReport {
+  /** The server said this window holds the sound (its last `sound` / `sound.released`). */
+  #holder = false;
+  /** What was last sent while holding; undefined: nothing yet. */
+  #sent: boolean | undefined;
+
+  /** A `sound` message (`holder` false also for `sound.released`), with the listener's mute now. */
+  sound(holder: boolean, muted: boolean): boolean | undefined {
+    this.#holder = holder;
+    this.#sent = undefined;
+    return this.muted(muted);
+  }
+
+  /** The listener's mute now (call on every change; repeats send nothing). */
+  muted(muted: boolean): boolean | undefined {
+    if (!this.#holder || this.#sent === muted) return undefined;
+    this.#sent = muted;
+    return muted;
+  }
+}
+
 export function overlayClickPlan(holder: SoundHolder, needsRestore: boolean): ClickPlan {
   return { claim: holder === "elsewhere", then: needsRestore ? "restore" : "unlock" };
 }

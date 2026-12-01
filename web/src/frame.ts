@@ -2038,6 +2038,14 @@ export class Frame {
     img.src = url;
   }
 
+  /**
+   * The listener's mute set from outside the player bar (`sound.mute` from another window of the
+   * person): the same as its mute button (the icon follows).
+   */
+  setMuted(on: boolean): void {
+    this.#systemMute(on);
+  }
+
   /** The system's Play / Pause: the listener's own mute (the room keeps playing). */
   #systemMute(on: boolean): void {
     if (on) this.#mute.mute();

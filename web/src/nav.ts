@@ -260,6 +260,11 @@ export interface RoomHandle {
   update(): void;
   /** The room stopped for good here (kicked, deleted: the socket's reason). */
   gone(reason: string): void;
+  /**
+   * Mutes or unmutes the listener, as the player bar's mute button does (`sound.mute` from another
+   * window of the person while this one holds the sound).
+   */
+  setMuted(on: boolean): void;
 }
 
 let roomHost: ((room: ShellRoom) => RoomHandle) | undefined;
@@ -272,7 +277,7 @@ export function setRoomHost(host: ((room: ShellRoom) => RoomHandle) | undefined)
 /** Called by the room view once it knows its room. Without the shell, a handle that does nothing. */
 export function attachRoom(room: ShellRoom): RoomHandle {
   if (roomHost !== undefined) return roomHost(room);
-  return { away: false, update: () => undefined, gone: () => undefined };
+  return { away: false, update: () => undefined, gone: () => undefined, setMuted: () => undefined };
 }
 
 /** Where the shell notes which room was playing while another page is shown (this tab only). */

@@ -541,6 +541,76 @@ class RoomSocketTest {
         assertTrue(anon.await("sound").get("holder").getAsBoolean(), "a new guest's first window");
     }
 
+    /**
+     * {@code sound.mute} from a window of the person reaches the holder window only; the holder's
+     * {@code sound.muted} reaches the person's other windows in {@code sound} ({@code muted}).
+     */
+    @Test
+    void soundMuteIsRelayedToTheHolderWindow() throws Exception {
+        wiring.socket().sounds(new SoundHolders(150));
+        room("lounge", "public", "open");
+        Client holder = connect(alice, null);
+        holder.next("identity");
+        assertTrue(joinWindow(holder, "lounge", "mute-window-1"));
+        Client other = connect(alice, null);
+        other.next("identity");
+        other.ok("{\"type\":\"join\",\"room\":\"lounge\",\"windowId\":\"mute-window-2\"}");
+        JsonObject first = other.await("sound");
+        assertFalse(first.get("holder").getAsBoolean());
+        assertFalse(first.has("muted"), "unknown until the holder reports");
+        Client bobs = connect(bob, null);
+        bobs.next("identity");
+        assertTrue(joinWindow(bobs, "lounge", "bob-mute-window"));
+
+        // the other window mutes the holder
+        JsonObject ack = other.ok("{\"type\":\"sound.mute\",\"muted\":true}");
+        assertEquals("ack", ack.get("type").getAsString());
+        assertTrue(holder.await("sound.mute").get("muted").getAsBoolean());
+        other.quiet("sound.mute");
+        bobs.quiet("sound.mute");
+        // the holder reports it: the other window gets a fresh sound message
+        holder.ok("{\"type\":\"sound.muted\",\"muted\":true}");
+        JsonObject fresh = other.await("sound");
+        assertFalse(fresh.get("holder").getAsBoolean());
+        assertTrue(fresh.get("muted").getAsBoolean());
+        bobs.quiet("sound");
+        // a non-holder's report is ignored (still acked)
+        other.ok("{\"type\":\"sound.muted\",\"muted\":false}");
+        holder.quiet("sound");
+        // a window opening now learns the mute
+        Client late = connect(alice, null);
+        late.next("identity");
+        late.ok("{\"type\":\"join\",\"room\":\"lounge\",\"windowId\":\"mute-window-3\"}");
+        assertTrue(late.await("sound").get("muted").getAsBoolean());
+        // unmute
+        late.ok("{\"type\":\"sound.mute\",\"muted\":false}");
+        assertFalse(holder.await("sound.mute").get("muted").getAsBoolean());
+        holder.ok("{\"type\":\"sound.muted\",\"muted\":false}");
+        assertFalse(other.await("sound").get("muted").getAsBoolean());
+        assertFalse(late.await("sound").get("muted").getAsBoolean());
+
+        // checks
+        other.error("invalid_message", "{\"type\":\"sound.mute\"}");
+        other.error("invalid_message", "{\"type\":\"sound.mute\",\"muted\":\"yes\"}");
+        Client noWindow = connect(alice, null);
+        noWindow.next("identity");
+        noWindow.ok("{\"type\":\"join\",\"room\":\"lounge\"}");
+        noWindow.error("no_window", "{\"type\":\"sound.mute\",\"muted\":true}");
+        noWindow.error("no_window", "{\"type\":\"sound.muted\",\"muted\":true}");
+        Client anon = connect(null, null);
+        anon.next("identity");
+        anon.ok("{\"type\":\"join\",\"room\":\"lounge\",\"windowId\":\"anon-mute-window\"}");
+        anon.error("identity_required", "{\"type\":\"sound.mute\",\"muted\":true}");
+        holder.quiet("sound.mute");
+
+        // the holder goes: after the grace period nobody holds it and the mute is a no-op
+        holder.close();
+        Thread.sleep(600);
+        JsonObject cleared = other.await("sound");
+        assertFalse(cleared.has("muted"), "forgotten with the holder: " + cleared);
+        other.ok("{\"type\":\"sound.mute\",\"muted\":true}");
+    }
+
     /** Stops the room's autoplay as {@link AutoplayStop#check} would (nobody was there for 120 min). */
     private void stopAutoplay(String roomId) throws Exception {
         wiring.registry().call(roomId, tx -> {

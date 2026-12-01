@@ -322,6 +322,7 @@ export class Shell {
       },
       update: () => this.update(),
       gone: (reason) => this.#gone(m, reason),
+      setMuted: (on) => this.#frame.setMuted(on),
     };
   }
 

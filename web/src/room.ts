@@ -54,7 +54,7 @@ import { Upload, type UploadProgress } from "./uploads.js";
 import { attachRoom, pageSignal, rememberPlaying, viewStart, type RoomHandle } from "./nav.js";
 import { shouldJoin } from "./alone.js";
 import { OutputsPanel } from "./outputspanel.js";
-import { initialSoundHolder, soundHolderOnIdentity, soundHolderOnMessage, type SoundHolder } from "./soundwindow.js";
+import { HolderMuteReport, initialSoundHolder, soundHolderOnIdentity, soundHolderOnMessage, type SoundHolder } from "./soundwindow.js";
 import { previewDuck } from "./volume.js";
 import { roomSearchButtons, roomSearchHeading, RoomSearchResults, roomYoutubeErrorText, roomYoutubeSearchPath,
   SEARCH_LIBRARY_LABEL, SEARCH_YOUTUBE_LABEL, youtubeRequestedText } from "./roomsearch.js";
@@ -250,6 +250,8 @@ let outputsPanel: OutputsPanel | undefined;
 /** The listener's volume and mute from the frame's player bar (applied to every player made here). */
 let listenerGain = 1;
 let listenerMuted = false;
+/** When this window, holding the sound, tells the person's other windows its mute (`sound.muted`). */
+const muteReport = new HolderMuteReport();
 
 // ------------------------------------------------------------------ small helpers
 
@@ -923,6 +925,9 @@ function createShell(): RoomHandle {
       listenerMuted = muted;
       player?.setVolume(gain);
       player?.setMuted(muted);
+      // The holder tells the person's other windows its mute (`sound.muted`).
+      const report = muteReport.muted(muted);
+      if (report !== undefined) conn.reportMuted(report);
     },
     playerContainer: () => document.getElementById("room-player") ?? undefined,
     reidentify,
@@ -1115,6 +1120,7 @@ async function start(): Promise<void> {
     identity: (actor) => {
       // An anonymous socket gets no `sound` messages: it always plays.
       soundHolder = soundHolderOnIdentity(soundHolder, actor === undefined);
+      if (actor === undefined) muteReport.sound(false, listenerMuted); // anonymous: no sound holding
       player?.setSoundHolder(soundHolder);
       renderIdentity();
     },
@@ -1123,7 +1129,11 @@ async function start(): Promise<void> {
     sound: (holder) => {
       soundHolder = soundHolderOnMessage(holder);
       player?.setSoundHolder(soundHolder);
+      const report = muteReport.sound(holder, listenerMuted);
+      if (report !== undefined) conn.reportMuted(report);
     },
+    // Another window of the person mutes or unmutes this one (the holder): as the mute button does.
+    soundMute: (muted) => shell?.setMuted(muted),
   }, windowId);
   const c = new ClockSync((t0) => conn.sendTime(t0));
   clock = c;

@@ -72,7 +72,10 @@ import java.util.concurrent.Semaphore;
  * {@code sessionStorage}): the socket then counts as that window of its user or guest for
  * {@link SoundHolders} (one window with sound per person) and is told {@code sound}
  * ({@code holder}); {@code sound.claim} takes the sound for the window, and the actor's other
- * windows get {@code sound.released}. Anonymous sockets take no part.
+ * windows get {@code sound.released}. {@code sound.mute} from any of the actor's windows is relayed to
+ * the holder window ({@code sound.mute}); the holder reports its listener mute with
+ * {@code sound.muted}, and the other windows get it in {@code sound} ({@code muted}). Anonymous
+ * sockets take no part.
  *
  * <p><b>Sending.</b> Every outgoing message goes through the socket's bounded outbox and one
  * sender thread, so the room executor and broadcaster never wait on a socket. A socket whose
@@ -386,14 +389,25 @@ public final class RoomSocket {
         }
 
         @Override
-        public void sound(boolean holder, boolean released) {
+        public void sound(boolean holder, boolean released, Boolean muted) {
             JsonObject msg = new JsonObject();
             if (released) {
                 msg.addProperty("type", "sound.released");
             } else {
                 msg.addProperty("type", "sound");
                 msg.addProperty("holder", holder);
+                if (!holder && muted != null) {
+                    msg.addProperty("muted", muted);
+                }
             }
+            send(msg);
+        }
+
+        @Override
+        public void mute(boolean muted) {
+            JsonObject msg = new JsonObject();
+            msg.addProperty("type", "sound.mute");
+            msg.addProperty("muted", muted);
             send(msg);
         }
 
@@ -431,15 +445,38 @@ public final class RoomSocket {
 
         private JsonObject claimSound() {
             synchronized (lock) {
-                if (soundKey == null) {
-                    if (SoundHolders.keyOf(actor) == null) {
-                        throw new HttpError(401, "identity_required", "Only a user or a guest has a window with sound");
-                    }
-                    throw new HttpError(409, "no_window", "Join a room with a windowId first");
-                }
+                requireSoundWindow();
                 soundRegistry.claim(soundKey, windowId);
             }
             return null;
+        }
+
+        /** {@code sound.mute}: relayed to the holder window of the socket's actor (none: nothing). */
+        private JsonObject muteSound(JsonObject msg) {
+            synchronized (lock) {
+                requireSoundWindow();
+                soundRegistry.mute(soundKey, windowId, requiredBoolean(msg, "muted"));
+            }
+            return null;
+        }
+
+        /** {@code sound.muted}: the holder window's listener mute (ignored from another window). */
+        private JsonObject reportMuted(JsonObject msg) {
+            synchronized (lock) {
+                requireSoundWindow();
+                soundRegistry.reportMuted(soundKey, windowId, requiredBoolean(msg, "muted"));
+            }
+            return null;
+        }
+
+        /** The socket takes part in sound holding (a user or guest that joined with a window id). Holds {@link #lock}. */
+        private void requireSoundWindow() {
+            if (soundKey == null) {
+                if (SoundHolders.keyOf(actor) == null) {
+                    throw new HttpError(401, "identity_required", "Only a user or a guest has a window with sound");
+                }
+                throw new HttpError(409, "no_window", "Join a room with a windowId first");
+            }
         }
 
         // ------------------------------------------------------------ receiving
@@ -485,6 +522,8 @@ public final class RoomSocket {
                 case "mode" -> handle(rid, () -> mode(msg));
                 case "sync" -> handle(rid, this::sync);
                 case "sound.claim" -> handle(rid, this::claimSound);
+                case "sound.mute" -> handle(rid, () -> muteSound(msg));
+                case "sound.muted" -> handle(rid, () -> reportMuted(msg));
                 case "queue.add" -> slow(rid, () -> add(ridFinal, msg));
                 case "queue.addPlaylist" -> slow(rid, () -> addPlaylist(msg));
                 case "queue.nextEpisode" -> slow(rid, () -> room((j, a) -> {
@@ -1025,6 +1064,14 @@ public final class RoomSocket {
             throw new HttpError(400, "invalid_message", "section must be manual or autoplay");
         }
         return section;
+    }
+
+    private static boolean requiredBoolean(JsonObject msg, String name) {
+        JsonElement e = msg.get(name);
+        if (e == null || !e.isJsonPrimitive() || !e.getAsJsonPrimitive().isBoolean()) {
+            throw new HttpError(400, "invalid_message", name + " must be true or false");
+        }
+        return e.getAsBoolean();
     }
 
     private static boolean optionalBoolean(JsonObject msg, String name, boolean dflt) {

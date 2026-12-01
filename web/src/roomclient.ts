@@ -9,7 +9,10 @@
 // Sound (docs/ui.md "One window with sound per person"): the join carries the page's window id
 // (`soundWindowId`, kept in sessionStorage so a reload keeps it); the server answers `sound`
 // ({holder}) and later `sound.released` when another window of the same person claimed the sound.
-// `claimSound()` sends `sound.claim` (again after a reconnect if it didn't get through).
+// `claimSound()` sends `sound.claim` (again after a reconnect if it didn't get through). Another
+// window of the person may mute this one while it holds the sound (`sound.mute`, handed to
+// `soundMute`); the holder reports its listener mute with `reportMuted()` (`sound.muted`), and the
+// other windows get it as `sound {holder: false, muted}`.
 //
 // Identity: actions that need one (votes, requests, vote-skip) are refused from an anonymous socket
 // with `identity_required`. `request()` then creates the guest (`POST /api/me/guest`), redeems the
@@ -194,7 +197,12 @@ export interface RoomEvents {
    * Whether this window has the sound (`sound`; `false` after `sound.released`): only one window of
    * a user or guest plays sound. Never called for an anonymous socket (it always may).
    */
-  sound?(holder: boolean): void;
+  sound?(holder: boolean, muted?: boolean): void;
+  /**
+   * Another window of the same person asks this window (the sound holder) to mute or unmute
+   * (`sound.mute`): applied as the listener's own mute.
+   */
+  soundMute?(muted: boolean): void;
 }
 
 const WINDOW_ID_KEY = "tt.windowId";
@@ -300,6 +308,13 @@ export class RoomConnection {
     if (this.windowId === undefined) return;
     this.#claimPending = true;
     this.send({ type: "sound.claim" });
+  }
+
+  /** The holder window's listener mute, for the person's other windows (`sound.muted`). */
+  reportMuted(muted: boolean): void {
+    if (this.windowId === undefined) return;
+    // Lost on the way (a reconnect): the next `sound {holder: true}` makes the page report again.
+    this.#request({ type: "sound.muted", muted }).catch(() => undefined);
   }
 
   get joined(): boolean {
@@ -513,7 +528,12 @@ export class RoomConnection {
         if (holder) this.#claimPending = false;
         // A claim on its way wins over the state from before it.
         else if (this.#claimPending && msg["type"] === "sound") return;
-        if (this.#events.sound !== undefined) this.#events.sound(holder);
+        const muted = typeof msg["muted"] === "boolean" ? msg["muted"] : undefined;
+        if (this.#events.sound !== undefined) this.#events.sound(holder, muted);
+        return;
+      }
+      case "sound.mute": {
+        if (typeof msg["muted"] === "boolean" && this.#events.soundMute !== undefined) this.#events.soundMute(msg["muted"]);
         return;
       }
       case "identity": {

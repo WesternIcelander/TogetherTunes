@@ -14,7 +14,8 @@ import java.util.regex.Pattern;
 
 /**
  * One window with sound per person ({@code docs/ui.md}, "One window with sound per person";
- * {@code docs/api.md#websocket}, {@code sound} / {@code sound.claim} / {@code sound.released}).
+ * {@code docs/api.md#websocket}, {@code sound} / {@code sound.claim} / {@code sound.released} /
+ * {@code sound.mute} / {@code sound.muted}).
  *
  * <p>Per actor (a user, or a guest; never an anonymous visitor) at most one <b>sound holder</b>: a
  * browser window, named by the random window id the page keeps in its {@code sessionStorage} and
@@ -30,6 +31,11 @@ import java.util.regex.Pattern;
  *   <li>When the holder's last socket closes, the window keeps the sound for a grace period (a
  *       reload or reconnect of the same window); after it there is no holder and the other windows
  *       stay muted until one claims.</li>
+ *   <li>{@code sound.mute} from any window of the actor is relayed to the holder window's sockets
+ *       (it applies it as its own listener mute); nobody else hears of it.</li>
+ *   <li>The holder reports its listener mute ({@code sound.muted}); it is kept with the holder and
+ *       the other windows get it with their {@code sound} message (and a fresh one on each change).
+ *       Unknown until the holder reports; forgotten when the sound moves or the holder goes.</li>
  * </ul>
  *
  * <p>In memory only. Thread-safe; the windows' {@link Window#sound} must not block (the room
@@ -46,13 +52,23 @@ public final class SoundHolders {
         /**
          * {@code holder}: this window has the sound, else another window has it (or nobody does);
          * {@code released}: another window just claimed it ({@code sound.released}). Called under
-         * the registry's lock: must not block.
+         * the registry's lock: must not block. {@code muted}: for a window that doesn't hold the
+         * sound, the holder's listener mute as the holder reported it, {@code null} when unknown
+         * (always {@code null} for the holder and with {@code released}).
          */
-        void sound(boolean holder, boolean released);
+        void sound(boolean holder, boolean released, Boolean muted);
+
+        /**
+         * Another window of the same person asks this (holder) window to mute or unmute
+         * ({@code sound.mute}). Called under the registry's lock: must not block.
+         */
+        void mute(boolean muted);
     }
 
     private static final class Person {
         String holder;
+        /** The holder's listener mute as it reported it ({@code sound.muted}); {@code null}: unknown. */
+        Boolean muted;
         final Map<String, Set<Window>> windows = new HashMap<>();
         ScheduledFuture<?> release;
     }
@@ -119,7 +135,8 @@ public final class SoundHolders {
             }
             p.windows.computeIfAbsent(windowId, w -> new HashSet<>()).add(socket);
             // Told under the lock, so a concurrent claim's message can't overtake this one.
-            socket.sound(windowId.equals(p.holder), false);
+            boolean holds = windowId.equals(p.holder);
+            socket.sound(holds, false, holds ? null : p.muted);
         }
     }
 
@@ -157,8 +174,17 @@ public final class SoundHolders {
             }
             p.holder = null;
             p.release = null;
+            Boolean was = p.muted;
+            p.muted = null;
             if (p.windows.isEmpty()) {
                 people.remove(key);
+            } else if (was != null) {
+                // The holder's mute isn't known any more: the others get a fresh message without it.
+                for (Set<Window> sockets : p.windows.values()) {
+                    for (Window w : sockets) {
+                        w.sound(false, false, null);
+                    }
+                }
             }
         }
     }
@@ -178,10 +204,58 @@ public final class SoundHolders {
                 p.release = null;
             }
             p.holder = windowId;
+            p.muted = null; // until the (new) holder reports it
             for (Map.Entry<String, Set<Window>> e : p.windows.entrySet()) {
                 boolean mine = e.getKey().equals(windowId);
                 for (Window w : e.getValue()) {
-                    w.sound(mine, !mine);
+                    w.sound(mine, !mine, null);
+                }
+            }
+        }
+    }
+
+    /**
+     * {@code sound.mute}: window {@code windowId} of {@code key} asks the holder window to mute or
+     * unmute. Relayed to the holder window's open sockets; nothing when nobody holds the sound (or
+     * the holder is only in its grace period), or when the sender's window isn't open.
+     */
+    public void mute(String key, String windowId, boolean muted) {
+        synchronized (lock) {
+            Person p = people.get(key);
+            if (p == null || !p.windows.containsKey(windowId) || p.holder == null) {
+                return;
+            }
+            Set<Window> sockets = p.windows.get(p.holder);
+            if (sockets == null) {
+                return;
+            }
+            for (Window w : sockets) {
+                w.mute(muted);
+            }
+        }
+    }
+
+    /**
+     * {@code sound.muted}: window {@code windowId} of {@code key} reports its listener mute. Kept when
+     * it is the holder (ignored otherwise); on a change every other window's sockets get a fresh
+     * {@code sound} message with it.
+     */
+    public void reportMuted(String key, String windowId, boolean muted) {
+        synchronized (lock) {
+            Person p = people.get(key);
+            if (p == null || !windowId.equals(p.holder)) {
+                return;
+            }
+            if (p.muted != null && p.muted == muted) {
+                return;
+            }
+            p.muted = muted;
+            for (Map.Entry<String, Set<Window>> e : p.windows.entrySet()) {
+                if (e.getKey().equals(windowId)) {
+                    continue;
+                }
+                for (Window w : e.getValue()) {
+                    w.sound(false, false, muted);
                 }
             }
         }
@@ -192,6 +266,14 @@ public final class SoundHolders {
         synchronized (lock) {
             Person p = people.get(key);
             return p == null ? null : p.holder;
+        }
+    }
+
+    /** The holder's reported mute for {@code key}, or {@code null} (tests). */
+    Boolean muted(String key) {
+        synchronized (lock) {
+            Person p = people.get(key);
+            return p == null ? null : p.muted;
         }
     }
 

@@ -51,20 +51,22 @@ class ListenJsTest {
      * state the window is in, which button shows, what the click does). The player loading no media
      * while another window plays and "Move player here" are tested in {@code listenplayer.test.mjs};
      * here the wiring: the room socket joins with the window id kept in sessionStorage, hands
-     * {@code identity} / {@code sound} / {@code sound.released} to the player, and the overlay's click
-     * sends {@code sound.claim}.
+     * {@code identity} / {@code sound} / {@code sound.released} to the player, the overlay's click
+     * sends {@code sound.claim}, a relayed {@code sound.mute} mutes the listener as the mute button does,
+     * and the holder reports its mute ({@code sound.muted}).
      */
     @Test
     void anotherWindowsSoundIsWiredToTheRoomSocket() throws Exception {
         NodeTests.run("soundwindow.test.mjs", Map.of("SOUNDWINDOW_JS", "web/js/soundwindow.js"));
         String client = read("web/js/roomclient.js");
         for (String s : List.of("sessionStorage", "\"tt.windowId\"", "windowId", "\"sound.claim\"", "\"sound.released\"",
-                "getRandomValues")) {
+                "\"sound.mute\"", "\"sound.muted\"", "getRandomValues")) {
             assertTrue(client.contains(s), s);
         }
         String room = read("web/js/room.js");
         for (String s : List.of("soundWindowId()", "claimSound: () => conn.claimSound()", "setSoundHolder(", "initialSoundHolder(",
-                "soundHolderOnIdentity(", "soundHolderOnMessage(")) {
+                "soundHolderOnIdentity(", "soundHolderOnMessage(",
+                "muteReport.sound(", "muteReport.muted(", "conn.reportMuted(", "shell?.setMuted(")) {
             assertTrue(room.contains(s), s);
         }
         String player = read("web/js/listen.js");

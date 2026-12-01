@@ -41,3 +41,17 @@ test("the click: claim only from elsewhere, then restore or unlock", () => {
   assert.deepEqual(m.overlayClickPlan("here", false), { claim: false, then: "unlock" });
   assert.deepEqual(m.overlayClickPlan("here", true), { claim: false, then: "restore" });
 });
+
+test("the holder reports its mute: right after it gets the sound, then on changes, never as a non-holder", () => {
+  const r = new m.HolderMuteReport();
+  assert.equal(r.muted(true), undefined, "not the holder yet");
+  assert.equal(r.sound(false, true), undefined, "another window holds it");
+  assert.equal(r.sound(true, false), false, "became the holder: report at once");
+  assert.equal(r.muted(false), undefined, "unchanged");
+  assert.equal(r.muted(true), true);
+  assert.equal(r.muted(true), undefined);
+  assert.equal(r.sound(true, true), true, "a fresh sound {holder: true} (a reconnect) reports again");
+  assert.equal(r.sound(false, true), undefined, "released");
+  assert.equal(r.muted(false), undefined, "not reported while another window holds it");
+  assert.equal(r.sound(true, false), false, "claimed back");
+});
