@@ -37,7 +37,7 @@ import { withClassification } from "./classifyprompt.js";
 import { draggable, dropZone } from "./dnd.js";
 import { draggedKeys, libraryAccepts, moveIsNoop, playlistDrop, type DragPayload, type LibraryTarget } from "./dragdrop.js";
 import { dropFiles, dropFilesInLibrary } from "./filedrop.js";
-import { formatDuration, h, icon } from "./dom.js";
+import { contentScrollTop, formatDuration, h, icon, scrollContentTo } from "./dom.js";
 import { coverNoneClass } from "./icons.js";
 import { ariaSort, canReorder, COLUMN_LABELS, DEFAULT_SORT, nextSort, parseSort, serializeSort, sortableColumns,
   sortArrow, sortParams, sortRows, sortStorageKey, type SortColumn, type SortState } from "./listsort.js";
@@ -892,15 +892,28 @@ async function show(): Promise<void> {
   }
 }
 
-/** Shows the list again from the top (after an add). */
+/**
+ * Shows the list again (after an add, a remove, a move or a new sort). The old rows stay on screen
+ * until the new ones are there, then swap in one step at the same scroll position, so the list
+ * neither flashes empty nor jumps to the top.
+ */
 function restart(retrying = false): void {
   shownRows = 0;
   for (const k of Object.keys(rowEntries)) delete rowEntries[k];
   setSelecting(false);
   cursor = undefined;
-  element("list-rows").replaceChildren();
-  element("list-table").hidden = true;
-  show().catch(retrying ? loadFailed : showError).finally(() => { element("list-status").hidden = true; });
+  const scrollY = contentScrollTop();
+  const old = element("list-rows");
+  old.removeAttribute("id");
+  old.style.pointerEvents = "none";
+  const rows = h("tbody", { id: "list-rows", hidden: true });
+  old.after(rows);
+  show().catch(retrying ? loadFailed : showError).finally(() => {
+    old.remove();
+    rows.hidden = false;
+    if (!VIEW.signal.aborted) scrollContentTo(scrollY);
+    element("list-status").hidden = true;
+  });
 }
 
 async function start(): Promise<void> {
