@@ -135,6 +135,7 @@ Built 2026-11-29 ([auth.md](auth.md#app-login), routes in [api.md](api.md#app-lo
 - **Signed media URLs** for players that can't send headers (AVPlayer): in (2026-11-29), see [Signed media URLs](#signed-media-urls).
 - **Sign-out:** `POST /api/auth/logout` with the app's own bearer token revokes that token (`204`).
 - **Token lifetime:** a bearer token expires after **30 days without use** (sliding; each use moves it, written at most once a minute). The token response carries `expires_in` and `/api/server-info` `appLogin.tokenIdleSeconds`, so an offline app can warn before it has to send the user back to `/authorize`.
+- **Accent colour, heart colours and logo** (Siggi, 2026-11-30: the apps use them too): the `accent`, `heartLiked`, `heartUnliked` and `logo` preferences of `GET /api/me/settings` (bearer works). The apps compute the colours exactly as the web page does: the algorithm and constants are in [api.md](api.md#user-preference-colours). The flat logo is `/img/logo-flat.svg` (or a copy bundled with the app) tinted with the accent.
 - **Guests in the app:** **no** (Siggi, 2026-11-29): the app can't be used signed out, so there are no guests and no anonymous use in the app; joining a room in the app needs an account. (The web keeps its guests.)
 
 ### Offline sync
