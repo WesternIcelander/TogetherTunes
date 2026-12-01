@@ -55,7 +55,7 @@ import java.util.Set;
  * ffmpeg) and {@code "status"?: {"state": "connecting"|"connected"|"retrying"|"error", "detail"?,
  * "failures", "since", "retryAt"?}} while a push runs (moderators get the detail without URLs or
  * key hints, {@link RoomOutputs#moderatorDetail}). Every kind, to the owner only: {@code
- * "stopped"?: {"reason": "idle"|"no_listeners", "at", "idleMinutes"}} while the server's auto
+ * "stopped"?: {"reason": "not_playing"|"idle"|"no_listeners", "at", "idleMinutes"}} while the server's auto
  * turn-off keeps it off ({@link OutputAutoOff}). {@code active} = enabled AND the server
  * switch. Errors: {@code 401 not_authenticated} (not a user), {@code 403 forbidden}, {@code 404
  * room_not_found} / {@code output_not_found}, {@code 400 invalid_kind} / {@code invalid_enabled} /

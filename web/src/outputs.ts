@@ -57,8 +57,9 @@ export interface OutputRow {
   rtmpAvailable?: boolean;
   status?: PushStatus;
   /**
-   * The owner only: why the server's auto turn-off turned it off (`idle`: the queue was empty too
-   * long; `no_listeners`: nobody listened too long).
+   * The owner only: why the server's auto turn-off turned it off (`not_playing`: the room wasn't
+   * playing too long; on old rows `idle`: the queue was empty too long, `no_listeners`: nobody
+   * listened too long).
    */
   stopped?: { reason: string; at: number; idleMinutes: number };
 }
@@ -69,6 +70,7 @@ export function autoOffLine(row: OutputRow): string | undefined {
   const n = row.stopped.idleMinutes;
   const minutes = n + (n === 1 ? " minute" : " minutes");
   switch (row.stopped.reason) {
+    case "not_playing": return "Off: not playing for " + minutes + ". Turn on to start again.";
     case "idle": return "Off: queue empty for " + minutes + ". Turn on to start again.";
     case "no_listeners": return "Off: no listeners for " + minutes + ". Turn on to start again.";
     default: return undefined;

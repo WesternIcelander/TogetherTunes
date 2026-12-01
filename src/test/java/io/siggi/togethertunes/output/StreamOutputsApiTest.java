@@ -507,12 +507,12 @@ class StreamOutputsApiTest {
     }
 
     @Test
-    void idleForTheLimitTurnsTheRtmpOutputOffUntilTheOwnerTurnsItOn() throws Exception {
+    void notPlayingForTheLimitTurnsTheRtmpOutputOffUntilTheOwnerTurnsItOn() throws Exception {
         JsonObject rtmp = create("{\"kind\":\"rtmp\",\"rtmpUrl\":\"rtmp://ingest.example/live\",\"rtmpKey\":\""
                 + KEY + "\"}");
         create("{\"kind\":\"ts\",\"enabled\":false}");
         assertTrue(pushes.containsKey(roomId));
-        autoOff.idle(roomId, true);
+        autoOff.playing(roomId, false);
         clock.advance(10 * MINUTE - 1);
         assertEquals(List.of(), stoppedRooms());
         assertTrue(pushes.containsKey(roomId));
@@ -528,7 +528,7 @@ class StreamOutputsApiTest {
         assertEquals("rtmp://ingest.example/live", off.get("rtmpUrl").getAsString()); // still configured
         assertEquals(KEY, off.get("rtmpKey").getAsString());
         JsonObject stopped = off.getAsJsonObject("stopped");
-        assertEquals("idle", stopped.get("reason").getAsString());
+        assertEquals("not_playing", stopped.get("reason").getAsString());
         assertEquals(10, stopped.get("idleMinutes").getAsInt());
         assertEquals(clock.millis(), stopped.get("at").getAsLong());
         assertFalse(rtmpOutput(bob).has("stopped")); // moderators just see it off
@@ -542,18 +542,18 @@ class StreamOutputsApiTest {
                 return rs.getString(3);
             }
         });
-        assertTrue(audit.contains("\"reason\":\"idle\"") && audit.contains("\"idleMinutes\":10")
+        assertTrue(audit.contains("\"reason\":\"not_playing\"") && audit.contains("\"idleMinutes\":10")
                 && audit.contains("\"enabled\":false"), audit);
         assertFalse(audit.contains(KEY) || audit.contains("ingest.example"), audit);
 
         // activity (a request, a play) doesn't turn it back on
-        autoOff.idle(roomId, false);
+        autoOff.playing(roomId, true);
         control.reconcile();
         assertEquals(List.of(), stoppedRooms());
         assertFalse(pushes.containsKey(roomId));
-        autoOff.idle(roomId, true);
+        autoOff.playing(roomId, false);
 
-        // the owner turns it on: push again, reason gone, a fresh timer although the room is still idle
+        // the owner turns it on: push again, reason gone, a fresh timer although the room still isn't playing
         HttpResponse<String> r = call(alice, "PATCH", "/api/rooms/club/outputs/" + rtmp.get("id").getAsString(),
                 "{\"enabled\":true}");
         assertEquals(200, r.statusCode(), r.body());
@@ -567,16 +567,16 @@ class StreamOutputsApiTest {
     }
 
     @Test
-    void activityResetsTheIdleTimer() throws Exception {
+    void playingResetsTheTimer() throws Exception {
         create("{\"kind\":\"rtmp\",\"rtmpUrl\":\"rtmp://ingest.example/live\"}");
-        autoOff.idle(roomId, true);
+        autoOff.playing(roomId, false);
         clock.advance(9 * MINUTE);
-        autoOff.idle(roomId, true); // still idle: the timer goes on
+        autoOff.playing(roomId, false); // still not playing: the timer goes on
         clock.advance(30_000);
-        autoOff.idle(roomId, false); // an item queued / playing
+        autoOff.playing(roomId, true); // playing again
         clock.advance(5 * MINUTE);
         assertEquals(List.of(), stoppedRooms());
-        autoOff.idle(roomId, true); // the queue ran empty again
+        autoOff.playing(roomId, false); // paused or idle again
         clock.advance(10 * MINUTE - 1);
         assertEquals(List.of(), stoppedRooms());
         assertTrue(pushes.containsKey(roomId));
@@ -590,7 +590,7 @@ class StreamOutputsApiTest {
         patchSettings("{\"outputs\":{\"autoOffMinutes\":30}}");
         settings.set(Settings.OUTPUTS_MAX_AUTO_OFF_MINUTES, 5);
         create("{\"kind\":\"rtmp\",\"rtmpUrl\":\"rtmp://ingest.example/live\"}");
-        autoOff.idle(roomId, true);
+        autoOff.playing(roomId, false);
         clock.advance(5 * MINUTE - 1);
         assertEquals(List.of(), stoppedRooms());
         clock.advance(1);
@@ -608,12 +608,12 @@ class StreamOutputsApiTest {
     @Test
     void pullOutputsWithoutListenersStayOnWhileTheRoomPlays() throws Exception {
         // Rule (b) "no listeners" is gone (docs/program-output.md#auto-turn-off, 2026-11-15): only
-        // an empty queue turns .ts, HLS and MP3 off.
+        // the room not playing turns .ts, HLS and MP3 off.
         create("{\"kind\":\"ts\"}");
         create("{\"kind\":\"hls\"}");
         JsonObject mp3 = create("{\"kind\":\"mp3\"}");
         create("{\"kind\":\"rtmp\",\"rtmpUrl\":\"rtmp://ingest.example/live\"}");
-        autoOff.idle(roomId, false); // something is playing
+        autoOff.playing(roomId, true); // something is playing
         assertEquals(io.siggi.togethertunes.rooms.AutoplayStop.NEVER, autoOff.lastListenedAt(roomId));
         clock.advance(24 * 60 * MINUTE);
         assertEquals(List.of(), stops());
@@ -631,13 +631,13 @@ class StreamOutputsApiTest {
         assertEquals(clock.millis(), autoOff.lastListenedAt(roomId));
         assertEquals(io.siggi.togethertunes.rooms.AutoplayStop.NEVER, autoOff.lastListenedAt("another-room"));
 
-        // the queue runs empty: every output turns off after the limit, listeners or not
+        // the room stops playing: every output turns off after the limit, listeners or not
         autoOff.opened(roomId, StreamOutputs.Kind.MP3);
-        autoOff.idle(roomId, true);
+        autoOff.playing(roomId, false);
         clock.advance(10 * MINUTE - 1);
         assertEquals(List.of(), stops());
         clock.advance(1);
-        assertEquals(List.of("hls:idle", "mp3:idle", "rtmp:idle", "ts:idle"), stops());
+        assertEquals(List.of("hls:not_playing", "mp3:not_playing", "rtmp:not_playing", "ts:not_playing"), stops());
 
         // an old row stopped by the removed rule still reads as such
         String mp3Id = mp3.get("id").getAsString();
@@ -649,24 +649,32 @@ class StreamOutputsApiTest {
             }
         });
         assertEquals("no_listeners", output(alice, "mp3").getAsJsonObject("stopped").get("reason").getAsString());
+        // and one stopped by the earlier "queue empty" rule keeps its reason too
+        db.write(c -> {
+            try (var ps = c.prepareStatement("UPDATE stream_outputs SET stopped_reason = 'idle' WHERE id = ?")) {
+                ps.setString(1, mp3Id);
+                return ps.executeUpdate();
+            }
+        });
+        assertEquals("idle", output(alice, "mp3").getAsJsonObject("stopped").get("reason").getAsString());
     }
 
     @Test
-    void anEmptyQueueTurnsEveryOutputOffEvenWithListeners() throws Exception {
+    void notPlayingTurnsEveryOutputOffEvenWithListeners() throws Exception {
         create("{\"kind\":\"ts\"}");
         create("{\"kind\":\"rtmp\",\"rtmpUrl\":\"rtmp://ingest.example/live\"}");
         autoOff.opened(roomId, StreamOutputs.Kind.TS);
-        autoOff.idle(roomId, true);
+        autoOff.playing(roomId, false);
         clock.advance(10 * MINUTE - 1);
         assertEquals(List.of(), stops());
         events.clear();
         int before = revalidations.get();
         clock.advance(1);
-        assertEquals(List.of("rtmp:idle", "ts:idle"), stops());
+        assertEquals(List.of("rtmp:not_playing", "ts:not_playing"), stops());
         assertFalse(pushes.containsKey(roomId));
         assertTrue(revalidations.get() > before, "the open .ts connections are re-checked (and end)");
         assertTrue(events.contains("stop"), "no active output left: the program output stops");
-        assertEquals("idle", output(alice, "ts").getAsJsonObject("stopped").get("reason").getAsString());
+        assertEquals("not_playing", output(alice, "ts").getAsJsonObject("stopped").get("reason").getAsString());
         assertFalse(control.hasActiveOutput(roomId));
     }
 
@@ -675,14 +683,14 @@ class StreamOutputsApiTest {
         patchSettings("{\"outputs\":{\"autoOff\":false,\"autoOffMinutes\":30}}");
         create("{\"kind\":\"ts\"}");
         create("{\"kind\":\"rtmp\",\"rtmpUrl\":\"rtmp://ingest.example/live\"}");
-        autoOff.idle(roomId, true);
+        autoOff.playing(roomId, false);
         clock.advance(24 * 60 * MINUTE);
         assertEquals(List.of(), stops());
         assertTrue(control.hasActiveOutput(roomId));
         // the admin forces it: the room's minutes apply (capped by the server's maximum)
         settings.set(Settings.OUTPUTS_FORCE_AUTO_OFF, true);
         settings.set(Settings.OUTPUTS_MAX_AUTO_OFF_MINUTES, 20);
-        assertEquals(List.of("rtmp:idle", "ts:idle"), stops());
+        assertEquals(List.of("rtmp:not_playing", "ts:not_playing"), stops());
         assertEquals(20, output(alice, "ts").getAsJsonObject("stopped").get("idleMinutes").getAsInt());
     }
 

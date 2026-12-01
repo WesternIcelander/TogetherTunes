@@ -94,8 +94,9 @@ export const SETTINGS: SettingDef[] = [
   { key: "outputs.rtmp.playbackUrl", label: "RTMP playback URL for viewers", kind: "text", group: "outputs",
     default: "", max: 2048, help: "The URL your RTMP service gives viewers. Empty for none." },
   { key: "outputs.autoOff", label: "Turn outputs off automatically", kind: "bool", group: "outputs", default: true,
-    help: "On: an output turns off after the queue was empty (nothing playing or queued) for the time below,"
-      + " and stays off until you turn it on again on the room page. Off: outputs stay on." },
+    help: "On: an output turns off after the room wasn't playing (paused, or nothing playing) for the time"
+      + " below, whatever is queued, and stays off until you turn it on again on the room page. Off: outputs"
+      + " stay on." },
   { key: "outputs.autoOffMinutes", label: "Turn off after (minutes)", kind: "int", group: "outputs", default: 10,
     min: 1, max: 1440 },
   { key: "outputs.ts.join", label: ".ts viewers join at", kind: "select", group: "outputs", default: "next",

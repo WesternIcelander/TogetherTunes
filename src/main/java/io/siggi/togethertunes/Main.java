@@ -614,7 +614,7 @@ public final class Main {
         }
         // The rooms' outputs (/api/rooms/{room}/outputs...).
         StreamOutputs streamOutputs = new StreamOutputs(database, new SecureRandom(), Clock.systemUTC());
-        // Outputs turn off after the queue was empty for the room's limit
+        // Outputs turn off after the room wasn't playing for the room's limit
         // (docs/program-output.md#auto-turn-off); it also tracks the .ts/HLS/MP3 listeners, which
         // count as people in a room for the autoplay stop when the room says so.
         OutputAutoOff autoOff = new OutputAutoOff(streamOutputs, roomId -> {
@@ -623,7 +623,7 @@ public final class Main {
             return OutputAutoOff.policy(rs.autoOff(), rs.autoOffMinutes(), settings.outputsForceAutoOff(),
                     settings.outputsMaxAutoOffMinutes());
         }, System::currentTimeMillis);
-        programOutputs.idleListener(autoOff::idle);
+        programOutputs.playingListener(autoOff::playing);
         // Autoplay stops topping up the queue after nobody was in a room for its limit
         // (docs/ui.md#autoplay-from-playlists, "Autoplay stops when nobody is there").
         io.siggi.togethertunes.rooms.AutoplayStop autoplayStop = new io.siggi.togethertunes.rooms.AutoplayStop(

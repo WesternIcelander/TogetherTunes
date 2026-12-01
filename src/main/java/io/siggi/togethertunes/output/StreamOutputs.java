@@ -149,14 +149,23 @@ public final class StreamOutputs {
      * Why the server turned an output off ({@link #stopAuto}), kept until {@code enabled} changes
      * again.
      *
-     * @param reason       {@value #STOPPED_IDLE} or {@value #STOPPED_NO_LISTENERS}
+     * @param reason       {@value #STOPPED_NOT_PLAYING}, or on old rows {@value #STOPPED_IDLE} or
+     *                     {@value #STOPPED_NO_LISTENERS}
      * @param at           when, epoch ms
      * @param idleMinutes  the auto turn-off limit that applied
      */
     public record Stopped(String reason, long at, int idleMinutes) {
     }
 
-    /** {@link Stopped#reason()} of an output turned off after the room was idle (queue empty) too long. */
+    /**
+     * {@link Stopped#reason()} of an output turned off after the room wasn't playing (paused or idle,
+     * whatever is queued) too long (Siggi, 2026-12-01).
+     */
+    public static final String STOPPED_NOT_PLAYING = "not_playing";
+    /**
+     * {@link Stopped#reason()} of an output turned off after the room was idle (queue empty) too long:
+     * the rule before {@link #STOPPED_NOT_PLAYING}; only old rows have it.
+     */
     public static final String STOPPED_IDLE = "idle";
     /** {@link Stopped#reason()} of a {@code .ts}/HLS/MP3 output turned off after nobody listened too long. */
     public static final String STOPPED_NO_LISTENERS = "no_listeners";
@@ -433,7 +442,7 @@ public final class StreamOutputs {
      * turned it off (URL, key and token stay), with the reason recorded and an audit entry by the
      * system (no actor).
      *
-     * @param reason  {@link #STOPPED_IDLE} or {@link #STOPPED_NO_LISTENERS}
+     * @param reason  {@link #STOPPED_NOT_PLAYING} (or, in tests, an old reason)
      * @param minutes the limit that applied
      * @return the output after the change, or null if the room has no output of this kind that is on
      */

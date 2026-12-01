@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit;
  *       stops pushes whose row is gone or off (also after a room was deleted).</li>
  *   <li><b>Auto turn-off:</b> with an {@link OutputAutoOff} ({@link #autoOff}), each reconcile
  *       tells it which outputs are active ({@link OutputAutoOff#sync}), and each timer run first
- *       turns off the outputs whose room was idle, or that nobody listened to, for the limit
+ *       turns off the outputs whose room hasn't been playing for the limit
  *       ({@link #checkIdle}), then reconciles, which stops those pushes and connections.</li>
  *   <li><b>{@code .ts} and MP3:</b> {@link #reconcile} ends {@code .ts} and MP3 connections whose
  *       URL no longer opens the room (token rotated, slug changed, visibility changed, disabled,
@@ -126,7 +126,7 @@ public final class StreamOutputControl implements AutoCloseable {
     }
 
     /**
-     * Turns off every output whose room was idle, or that nobody listened to, for its limit and
+     * Turns off every output whose room hasn't been playing for its limit and
      * brings the pushes, connections and program outputs in line ({@link #roomChanged}). Runs on
      * the timer before each reconcile.
      *

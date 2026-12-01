@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit;
  * {@code autoplay.maxStopAfterMinutes}, or {@code autoplay.maxStopAfterMinutesWithListeners} when
  * the room counts stream listeners), its autoplay stops topping up the queue ({@link Autoplay}):
  * what is queued and every request still play, then the room goes idle and its outputs turn off
- * by the idle rule. The stop is part of the room's state ({@link RoomState#autoplayStopped},
+ * by the not-playing rule. The stop is part of the room's state ({@link RoomState#autoplayStopped},
  * persisted with the room row, so a restart keeps it) and its WebSocket state
  * ({@code room.autoplayStopped}). A room whose autoplay is off ({@code autoplay.upcoming} 0), or
  * that is paused or idle, isn't stopped: autoplay adds nothing there anyway.

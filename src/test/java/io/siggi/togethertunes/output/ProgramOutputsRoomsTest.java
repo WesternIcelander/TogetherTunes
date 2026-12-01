@@ -164,25 +164,31 @@ class ProgramOutputsRoomsTest {
         return c;
     }
 
-    /** The idle state the RTMP idle stop sees: idle card only (nothing playing, nothing queued); paused isn't idle. */
+    /**
+     * The playing state the auto turn-off sees: only a playing timeline counts; paused, or idle with
+     * entries still queued, isn't playing (docs/program-output.md#auto-turn-off).
+     */
     @Test
-    void tellsWhetherTheRoomIsIdle() throws Exception {
-        java.util.Map<String, Boolean> idle = new java.util.concurrent.ConcurrentHashMap<>();
-        outputs.idleListener(idle::put);
+    void tellsWhetherTheRoomIsPlaying() throws Exception {
+        java.util.Map<String, Boolean> playing = new java.util.concurrent.ConcurrentHashMap<>();
+        outputs.playingListener(playing::put);
         entry("audio", false, 20_000, 1);
-        // started without a change seen: the room is read; nothing plays yet, but something is queued
+        entry("audio", false, 20_000, 2);
+        // started without a change seen: the room is read; nothing plays yet although something is queued
         ProgramOutputs.Lease lease = outputs.acquire(roomId);
         assertEquals(PlaybackState.IDLE, initial.state());
-        assertEquals(Boolean.FALSE, idle.get(roomId));
+        assertEquals(Boolean.FALSE, playing.get(roomId));
         registry.call(roomId, Playback::startIfIdle);
-        assertEquals(Boolean.FALSE, idle.get(roomId));
+        assertEquals(Boolean.TRUE, playing.get(roomId));
         registry.call(roomId, Playback::pause);
-        assertEquals(Boolean.FALSE, idle.get(roomId)); // paused with an item: not idle
+        assertEquals(Boolean.FALSE, playing.get(roomId)); // paused with an item: not playing
         registry.call(roomId, Playback::play);
-        assertEquals(Boolean.FALSE, idle.get(roomId));
-        // natural end with nothing queued: idle
+        assertEquals(Boolean.TRUE, playing.get(roomId));
         registry.call(roomId, tx -> Playback.advance(tx, QueueEntry.State.PLAYED));
-        assertEquals(Boolean.TRUE, idle.get(roomId));
+        assertEquals(Boolean.TRUE, playing.get(roomId)); // the next entry plays
+        // natural end with nothing queued: not playing
+        registry.call(roomId, tx -> Playback.advance(tx, QueueEntry.State.PLAYED));
+        assertEquals(Boolean.FALSE, playing.get(roomId));
         lease.close();
     }
 

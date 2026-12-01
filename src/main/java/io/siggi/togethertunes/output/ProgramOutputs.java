@@ -99,13 +99,13 @@ public final class ProgramOutputs implements PackagerHook, AutoCloseable {
     }
 
     /**
-     * Told whether a room is idle (nothing playing, nothing queued: the program output shows the
-     * Idle card) after each committed change and each snapshot taken through the room's executor.
-     * Called on the room's executor thread: must only record it and return.
+     * Told whether a room is playing (its timeline is {@link PlaybackState#PLAYING}; paused or idle
+     * isn't, whatever is queued) after each committed change and each snapshot taken through the
+     * room's executor. Called on the room's executor thread: must only record it and return.
      */
     @FunctionalInterface
-    public interface IdleListener {
-        void idle(String roomId, boolean idle);
+    public interface PlayingListener {
+        void playing(String roomId, boolean playing);
     }
 
     /** Told when a room's packager (re)started, e.g. to attach the HLS ring or the RTMP pusher. Must not block. */
@@ -206,7 +206,7 @@ public final class ProgramOutputs implements PackagerHook, AutoCloseable {
     private final List<StartListener> startListeners = new CopyOnWriteArrayList<>();
     private final ScheduledExecutorService sweeper;
     private volatile RoomSnapshots snapshots;
-    private volatile IdleListener idleListener = (roomId, idle) -> {
+    private volatile PlayingListener playingListener = (roomId, playing) -> {
     };
     private volatile boolean closed;
 
@@ -252,26 +252,26 @@ public final class ProgramOutputs implements PackagerHook, AutoCloseable {
     /** Snapshots taken through {@code registry} (set once the registry, which needs this hook, exists). */
     public void snapshotsFrom(RoomRegistry registry) {
         this.snapshots = roomId -> registry.call(roomId, tx -> {
-            observeIdle(tx.state());
+            observePlaying(tx.state());
             return snapshot(tx.state());
         });
     }
 
-    /** Where the rooms' idle state goes ({@link RtmpIdleStop}). */
-    public void idleListener(IdleListener listener) {
-        this.idleListener = Objects.requireNonNull(listener);
+    /** Where the rooms' playing state goes ({@link OutputAutoOff#playing}). */
+    public void playingListener(PlayingListener listener) {
+        this.playingListener = Objects.requireNonNull(listener);
     }
 
-    /** Whether the room is idle: the timeline is idle and nothing is queued (suggestions don't count). */
-    static boolean idle(RoomState state) {
-        return state.timeline().state() == PlaybackState.IDLE && state.queue().isEmpty();
+    /** Whether the room is playing: its timeline is playing (paused or idle isn't, whatever is queued). */
+    static boolean playing(RoomState state) {
+        return state.timeline().state() == PlaybackState.PLAYING;
     }
 
-    private void observeIdle(RoomState state) {
+    private void observePlaying(RoomState state) {
         try {
-            idleListener.idle(state.id(), idle(state));
+            playingListener.playing(state.id(), playing(state));
         } catch (RuntimeException e) {
-            LOG.log(System.Logger.Level.WARNING, "The idle listener failed", e);
+            LOG.log(System.Logger.Level.WARNING, "The playing listener failed", e);
         }
     }
 
@@ -294,7 +294,7 @@ public final class ProgramOutputs implements PackagerHook, AutoCloseable {
     @Override
     public void roomChanged(RoomState state, RoomChange change) {
         String roomId = change.roomId();
-        observeIdle(state);
+        observePlaying(state);
         if (change.timelineChanged()) {
             String played = null;
             for (RoomEvent e : change.events()) {

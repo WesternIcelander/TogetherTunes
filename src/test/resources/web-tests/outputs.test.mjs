@@ -88,6 +88,11 @@ test("push line: live status first, failures and next try for retrying/error, of
   assert.equal(O.pushLine(undefined, row({ serverEnabled: false, active: false }), 0), "Off (disabled by the server admin)");
   assert.match(O.pushLine(undefined, row({ rtmpAvailable: false }), 0), /^Error: .*ffmpeg/);
   // turned off by the server's auto turn-off: the owner is told why and what to do
+  const notPlaying = row({ enabled: false, active: false, stopped: { reason: "not_playing", at: 1, idleMinutes: 10 } });
+  assert.equal(O.pushLine(undefined, notPlaying, 0), "Off: not playing for 10 minutes. Turn on to start again.");
+  assert.equal(O.autoOffLine(row({ kind: "ts", enabled: false, active: false,
+    stopped: { reason: "not_playing", at: 1, idleMinutes: 1 } })), "Off: not playing for 1 minute. Turn on to start again.");
+  // old rows: the earlier "queue empty" and "no listeners" rules
   const idle = row({ enabled: false, active: false, stopped: { reason: "idle", at: 1, idleMinutes: 10 } });
   assert.equal(O.pushLine(undefined, idle, 0), "Off: queue empty for 10 minutes. Turn on to start again.");
   assert.equal(O.autoOffLine(row({ enabled: false, active: false, stopped: { reason: "idle", at: 1, idleMinutes: 1 } })),

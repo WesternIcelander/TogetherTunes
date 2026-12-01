@@ -17,21 +17,22 @@ import java.util.function.LongSupplier;
  * <p>While the room's {@code outputs.autoOff} is on (or the server's {@code outputs.forceAutoOff}),
  * an active output is turned off ({@link StreamOutputs#stopAuto}: {@code enabled = false} as if the
  * owner had pressed Turn off, the reason recorded, audited as the system; it stays off until the
- * owner turns it on) once the room has been <b>idle</b> (nothing playing, nothing queued: the
- * program output shows the Idle card, {@link ProgramOutputs.IdleListener}) for the limit, reason
- * {@link StreamOutputs#STOPPED_IDLE}; per room, for every output, pull or push.
+ * owner turns it on) once the room has <b>not been playing</b> (timeline paused or idle, whatever
+ * is queued: {@link ProgramOutputs.PlayingListener}) for the limit, reason
+ * {@link StreamOutputs#STOPPED_NOT_PLAYING}; per room, for every output, pull or push. Up Next is
+ * left as it is, and nothing feeds back into the timeline (invariant 4).
  *
- * <p>The earlier rule "(b) nobody listened to a {@code .ts}/HLS/MP3 output for the limit" was
- * removed (Siggi, 2026-11-15): pull outputs turn off only when the queue is empty too; with autoplay
- * that happens once autoplay stopped because nobody was there
- * ({@link io.siggi.togethertunes.rooms.AutoplayStop}). Old rows keep
+ * <p>Earlier rules: "the room was idle (nothing playing, nothing queued)" (until 2026-12-01: a
+ * paused room, or an idle one whose Up Next autoplay had refilled, kept its outputs on forever),
+ * old rows keep {@link StreamOutputs#STOPPED_IDLE}; and "(b) nobody listened to a
+ * {@code .ts}/HLS/MP3 output for the limit" (removed 2026-11-15), old rows keep
  * {@link StreamOutputs#STOPPED_NO_LISTENERS}. The listeners are still tracked ({@link #opened},
  * {@link #closed}, {@link #touched}): {@link #lastListenedAt} tells the autoplay stop when somebody
  * last listened to a room's stream.
  *
  * <p>The clock starts no earlier than the moment the output became active ({@link #sync}: turned
  * on, the server switch turned on, or the server started), so turning an output on gives it a fresh
- * timer even if the room is still idle. An item queued or playing resets it.
+ * timer even if the room still isn't playing. Playing again resets it.
  *
  * <p>The limit is the room's {@code outputs.autoOffMinutes}, at most the server's
  * {@code outputs.maxAutoOffMinutes} ({@link #effectiveMinutes}, {@link Policies}). {@link #check}
@@ -66,8 +67,8 @@ public final class OutputAutoOff implements OutputListeners {
     private final StreamOutputs rows;
     private final Policies policies;
     private final LongSupplier nowMs;
-    /** Rooms that are idle now → since when (ms). */
-    private final Map<String, Long> idleSince = new ConcurrentHashMap<>();
+    /** Rooms that aren't playing now → since when (ms). */
+    private final Map<String, Long> notPlayingSince = new ConcurrentHashMap<>();
     /** Active outputs → since when (ms). */
     private final Map<Key, Long> activeSince = new ConcurrentHashMap<>();
     /** Open {@code .ts}/MP3 connections per output. */
@@ -94,12 +95,12 @@ public final class OutputAutoOff implements OutputListeners {
         return Math.max(1, Math.min(roomMinutes, serverMaxMinutes));
     }
 
-    /** Whether the room is idle now ({@link ProgramOutputs.IdleListener}). */
-    public void idle(String roomId, boolean idle) {
-        if (idle) {
-            idleSince.putIfAbsent(roomId, nowMs.getAsLong());
+    /** Whether the room is playing now ({@link ProgramOutputs.PlayingListener}). */
+    public void playing(String roomId, boolean playing) {
+        if (playing) {
+            notPlayingSince.remove(roomId);
         } else {
-            idleSince.remove(roomId);
+            notPlayingSince.putIfAbsent(roomId, nowMs.getAsLong());
         }
     }
 
@@ -161,7 +162,7 @@ public final class OutputAutoOff implements OutputListeners {
     }
 
     /**
-     * Turns off every active output whose room was idle for its room's limit.
+     * Turns off every active output whose room hasn't been playing for its room's limit.
      *
      * @return the outputs turned off (the caller brings pushes and connections in line)
      */
@@ -182,11 +183,11 @@ public final class OutputAutoOff implements OutputListeners {
                     continue;
                 }
                 long limit = p.minutes() * 60_000L;
-                Long idle = idleSince.get(k.roomId());
-                if (idle == null || now - Math.max(since, idle) < limit) {
+                Long notPlaying = notPlayingSince.get(k.roomId());
+                if (notPlaying == null || now - Math.max(since, notPlaying) < limit) {
                     continue;
                 }
-                String reason = StreamOutputs.STOPPED_IDLE;
+                String reason = StreamOutputs.STOPPED_NOT_PLAYING;
                 if (rows.stopAuto(k.roomId(), k.kind(), reason, p.minutes()) != null) {
                     LOG.log(System.Logger.Level.INFO, "{0} output of room {1} turned off: {2} for {3} min",
                             k.kind().wire(), k.roomId(), reason, p.minutes());
