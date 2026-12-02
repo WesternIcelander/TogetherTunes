@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Register · TogetherTunes</title>
+  <!-- A login page (docs/ui.md#login-pages): a standalone document, not a view of the single-page app
+       (index.html). Served at /register (and /register.html); its script is built by the login flow's own
+       TypeScript project (web/tsconfig.login.json, Safari 15 target) into /js/login/. The Appearance
+       preference and colours: the same head script as index.html, before the stylesheet. -->
+  <script>try{var r=document.documentElement,t=localStorage.getItem("tt.theme");if(t==="light"||t==="dark")r.setAttribute("data-theme",t);var a=JSON.parse(localStorage.getItem("tt.appearance")||"null"),k;if(a){for(k in a.vars)if(/^--tt-[a-z0-9-]+$/.test(k))r.style.setProperty(k,String(a.vars[k]));for(k in a.attrs)if(/^data-(accent|heart-on|heart-off|logo)$/.test(k))r.setAttribute(k,String(a.attrs[k]))}}catch(e){}</script>
+  <link rel="icon" type="image/png" sizes="128x128" href="/img/logo128.png">
+  <link rel="apple-touch-icon" href="/img/logo128.png">
+  <link rel="stylesheet" href="/css/main.css">
+  <script type="module" src="/js/login/auth/register.js"></script>
+</head>
+<body class="login-page">
+  <header class="app-header">
+    <a class="app-logo" href="/" aria-label="TogetherTunes home"><img class="app-logo-mark" src="/img/logo128.png" alt="" width="128" height="128"><span class="app-logo-flat" aria-hidden="true"></span>
+      <span class="app-logo-text">TogetherTunes</span></a>
+  </header>
+  <main class="login-main">
+    <h1>Create an account</h1>
+    <p id="register-message" class="admin-message" hidden></p>
+    <p id="register-status" role="status" hidden></p>
+    <form id="register-form" class="form" method="post">
+      <label>Username
+        <input name="username" autocomplete="username" required minlength="3" maxlength="32"
+               pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" autofocus>
+      </label>
+      <small>3 to 32 characters: letters, digits, '.', '_' and '-'.</small>
+      <label>Display name (optional)
+        <input name="displayName" autocomplete="nickname" maxlength="64">
+      </label>
+      <label>Password
+        <input name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="1024">
+      </label>
+      <small>At least 10 characters.</small>
+      <label>Repeat password
+        <input name="password2" type="password" autocomplete="new-password" required minlength="10" maxlength="1024">
+      </label>
+      <label>Invite code (if registration is by invitation)
+        <input name="invite" autocomplete="off" maxlength="64">
+      </label>
+      <button type="submit">Create account</button>
+      <p id="register-error" class="error" role="alert"></p>
+    </form>
+    <p>Already have an account? <a id="login-link" href="/login">Log in</a></p>
+  </main>
+</body>
+</html>

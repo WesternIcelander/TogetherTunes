@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Link a device · TogetherTunes</title>
+  <!-- A login page (docs/ui.md#login-pages): a standalone document, not a view of the single-page app
+       (index.html). Served at /link; its script is built by the login flow's own
+       TypeScript project (web/tsconfig.login.json, Safari 15 target) into /js/login/. The Appearance
+       preference and colours: the same head script as index.html, before the stylesheet. -->
+  <script>try{var r=document.documentElement,t=localStorage.getItem("tt.theme");if(t==="light"||t==="dark")r.setAttribute("data-theme",t);var a=JSON.parse(localStorage.getItem("tt.appearance")||"null"),k;if(a){for(k in a.vars)if(/^--tt-[a-z0-9-]+$/.test(k))r.style.setProperty(k,String(a.vars[k]));for(k in a.attrs)if(/^data-(accent|heart-on|heart-off|logo)$/.test(k))r.setAttribute(k,String(a.attrs[k]))}}catch(e){}</script>
+  <link rel="icon" type="image/png" sizes="128x128" href="/img/logo128.png">
+  <link rel="apple-touch-icon" href="/img/logo128.png">
+  <link rel="stylesheet" href="/css/main.css">
+  <script type="module" src="/js/login/auth/link.js"></script>
+</head>
+<body class="login-page">
+  <header class="app-header">
+    <a class="app-logo" href="/" aria-label="TogetherTunes home"><img class="app-logo-mark" src="/img/logo128.png" alt="" width="128" height="128"><span class="app-logo-flat" aria-hidden="true"></span>
+      <span class="app-logo-text">TogetherTunes</span></a>
+  </header>
+  <main class="login-main">
+    <h1>Link a device</h1>
+    <p id="link-status" role="status">Loading...</p>
+    <form id="link-form" class="form" method="post" hidden>
+      <p>Enter the code the TogetherTunes app shows on your device.</p>
+      <label>Code
+        <input id="link-code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false"
+          maxlength="32" placeholder="XXXX-XXXX" required class="link-code">
+      </label>
+      <button type="submit">Continue</button>
+      <p id="link-error" class="error" role="alert"></p>
+    </form>
+    <div id="link-consent" class="form authorize-consent" hidden>
+      <p id="link-question" class="authorize-question"></p>
+      <p>Code: <strong id="link-shown-code" class="link-code"></strong>. Check that your device shows the same code.</p>
+      <div class="authorize-account">
+        <span id="link-avatar"></span>
+        <span><strong id="link-name"></strong><br><small id="link-username"></small></span>
+      </div>
+      <p><small>The app can use TogetherTunes as you until you sign out in the app or revoke it in
+        Settings &rarr; Sessions.</small></p>
+      <div class="authorize-buttons">
+        <button type="button" id="link-allow">Allow</button>
+        <button type="button" id="link-deny">Deny</button>
+      </div>
+      <p>Not you? <button type="button" id="link-logout" class="link">Log out</button></p>
+      <p id="link-decision-error" class="error" role="alert"></p>
+    </div>
+    <p id="link-done" role="status" hidden></p>
+  </main>
+</body>
+</html>

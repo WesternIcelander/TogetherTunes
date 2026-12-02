@@ -350,7 +350,7 @@ class StaticFilesTest {
     @Test
     void appPathsWithoutAFileGetTheAppDocument() throws IOException {
         for (String target : List.of("/items/0190abcd-ef01-7000-8000-000000000001", "/rooms/lounge",
-                "/rooms/lounge/manage", "/rooms/lounge/now-playing", "/rooms/", "/library/", "/playlists/0190abcd", "/login", "/login.html",
+                "/rooms/lounge/manage", "/rooms/lounge/now-playing", "/rooms/", "/library/", "/playlists/0190abcd",
                 "/some/unknown/view", "/rooms/caf%C3%A9?mode=remote")) {
             assertServed(target, "text/html; charset=utf-8", INDEX);
         }
@@ -368,6 +368,28 @@ class StaticFilesTest {
                 "/a/.b/c")) {
             assertNotServed(target);
         }
+    }
+
+    /** The login pages (docs/ui.md#login-pages) are their own documents, never the app's, and can't be framed. */
+    @Test
+    void loginPagesGetTheirOwnDocuments() throws IOException {
+        for (Map.Entry<String, String> e : StaticFiles.LOGIN_PAGES.entrySet()) {
+            write(root.resolve(e.getValue()), "page " + e.getValue());
+        }
+        for (String target : List.of("/login", "/login?next=%2F&popup=1", "/login.html", "/register", "/register.html",
+                "/password", "/password.html", "/setup", "/setup.html", "/authorize", "/authorize?client_id=x",
+                "/link", "/link?code=AB")) {
+            String path = target.replaceAll("\\?.*", "");
+            String file = path.endsWith(".html") ? path.substring(1) : StaticFiles.LOGIN_PAGES.get(path);
+            assertServed(target, "text/html; charset=utf-8", "page " + file);
+            Reply r = request("GET", target);
+            assertEquals(StaticFiles.FRAME_POLICY, r.header("Content-Security-Policy"), target);
+            assertEquals("DENY", r.header("X-Frame-Options"), target);
+        }
+        // Other spellings stay app paths; other files aren't framing-protected.
+        assertServed("/login/", "text/html; charset=utf-8", INDEX);
+        assertServed("/rooms/login", "text/html; charset=utf-8", INDEX);
+        assertNull(request("GET", "/css/main.css").header("X-Frame-Options"));
     }
 
     @Test

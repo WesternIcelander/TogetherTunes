@@ -163,7 +163,7 @@ body {
 }
 
 /* `display: flex` would otherwise beat the `hidden` attribute (the password, setup, authorize and
-   link views start their forms hidden). */
+   link pages start their forms hidden). */
 .form[hidden] {
   display: none;
 }
@@ -2789,6 +2789,14 @@ li.entry.selected {
 /* The page a popup login ends at (/auth/popup-done). */
 .popup-done {
   padding: 1rem;
+}
+
+/* The login pages (docs/ui.md#login-pages: /login, /register, /password, /setup, /authorize, /link):
+   standalone documents with the header's logo and the page below it, sized like a view in #app. */
+.login-main {
+  max-width: 40rem;
+  padding: 1rem 1.25rem;
+  box-sizing: border-box;
 }
 
 /* ------------------------------------------------------------------ remaining screens (M9) */

@@ -60,6 +60,9 @@ try {
   `waitFor(selector | fn, {timeoutMs, args})`, `screenshot(file)`, `rects(selectors)`,
   `setViewport({width, height, touch})`, `close()`. Each has a timeout (10 s by default) and fails
   with an error naming the action.
+- **Popups** (the login popup, `window.open`): `env.waitForPopup(opener, {urlIncludes})` returns the
+  window the page opened as a page (drive it like any other; it shares the opener's cookies), and
+  `env.popupGone(popup)` tells whether it closed itself. `tools/testenv/login-popup-smoke.mjs` uses them.
 - `env.api('A' | 'B')` is a signed-in API client (`call(method, path, body)`), `env.api()` an
   anonymous one.
 - **Modal dialogs**: the web UI asks and tells through in-page modals (`web/src/modal.ts`, no

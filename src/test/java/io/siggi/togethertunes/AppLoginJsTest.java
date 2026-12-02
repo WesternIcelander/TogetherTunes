@@ -23,26 +23,29 @@ class AppLoginJsTest {
 
     @Test
     void theViewAsksTheServerAndFollowsItsRedirect() throws Exception {
-        String view = Files.readString(NodeTests.resource("web/js/authorize.js"), StandardCharsets.UTF_8);
-        for (String s : List.of("from \"./applogin.js\"", "authorizeCheckPath(", "\"/api/oauth/authorize\"",
+        // Standalone login pages (docs/ui.md#login-pages), built by the login project into /js/login/.
+        String view = Files.readString(NodeTests.resource("web/js/login/auth/authorize.js"), StandardCharsets.UTF_8);
+        for (String s : List.of("from \"../applogin.js\"", "authorizeCheckPath(", "\"/api/oauth/authorize\"",
                 "authorizeBody(", "location.assign(r.redirect)", "withNext(LOGIN_PAGE, here)", "\"/api/auth/logout\"",
                 "withNext(PASSWORD_PAGE, here)")) {
             assertTrue(view.contains(s), s);
         }
-        String index = Files.readString(NodeTests.resource("web/index.html"), StandardCharsets.UTF_8);
-        for (String id : List.of("view-authorize", "authorize-allow", "authorize-deny", "authorize-logout",
+        String index = Files.readString(NodeTests.resource("web/authorize.html"), StandardCharsets.UTF_8);
+        for (String id : List.of("authorize-status", "authorize-allow", "authorize-deny", "authorize-logout",
                 "authorize-error", "authorize-question")) {
             assertTrue(index.contains("id=\"" + id + "\""), id);
         }
-        String link = Files.readString(NodeTests.resource("web/js/link.js"), StandardCharsets.UTF_8);
-        for (String s : List.of("from \"./applogin.js\"", "requireUser(VIEW)", "linkCodeFromSearch(VIEW.search)",
+        String link = Files.readString(NodeTests.resource("web/js/login/auth/link.js"), StandardCharsets.UTF_8);
+        for (String s : List.of("from \"../applogin.js\"", "withNext(LOGIN_PAGE, here)", "withNext(PASSWORD_PAGE, here)",
+                "linkCodeFromSearch(location.search)",
                 "\"/api/oauth/device/lookup\"", "\"/api/oauth/device/approve\"", "consentQuestion(", "linkDoneText(",
                 "\"/api/auth/logout\"")) {
             assertTrue(link.contains(s), s);
         }
-        for (String id : List.of("view-link", "link-form", "link-code", "link-allow", "link-deny", "link-logout",
+        String linkPage = Files.readString(NodeTests.resource("web/link.html"), StandardCharsets.UTF_8);
+        for (String id : List.of("link-status", "link-form", "link-code", "link-allow", "link-deny", "link-logout",
                 "link-question", "link-shown-code", "link-done")) {
-            assertTrue(index.contains("id=\"" + id + "\""), id);
+            assertTrue(linkPage.contains("id=\"" + id + "\""), id);
         }
         String account = Files.readString(NodeTests.resource("web/js/account.js"), StandardCharsets.UTF_8);
         assertTrue(account.contains("sessionDevice(") && account.contains("sessionKind("), "Settings -> Sessions");

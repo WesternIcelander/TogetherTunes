@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log in · TogetherTunes</title>
+  <!-- A login page (docs/ui.md#login-pages): a standalone document, not a view of the single-page app
+       (index.html). Served at /login (and /login.html); its script is built by the login flow's own
+       TypeScript project (web/tsconfig.login.json, Safari 15 target) into /js/login/. The Appearance
+       preference and colours: the same head script as index.html, before the stylesheet. -->
+  <script>try{var r=document.documentElement,t=localStorage.getItem("tt.theme");if(t==="light"||t==="dark")r.setAttribute("data-theme",t);var a=JSON.parse(localStorage.getItem("tt.appearance")||"null"),k;if(a){for(k in a.vars)if(/^--tt-[a-z0-9-]+$/.test(k))r.style.setProperty(k,String(a.vars[k]));for(k in a.attrs)if(/^data-(accent|heart-on|heart-off|logo)$/.test(k))r.setAttribute(k,String(a.attrs[k]))}}catch(e){}</script>
+  <link rel="icon" type="image/png" sizes="128x128" href="/img/logo128.png">
+  <link rel="apple-touch-icon" href="/img/logo128.png">
+  <link rel="stylesheet" href="/css/main.css">
+  <script type="module" src="/js/login/auth/login.js"></script>
+</head>
+<body class="login-page">
+  <header class="app-header">
+    <a class="app-logo" href="/" aria-label="TogetherTunes home"><img class="app-logo-mark" src="/img/logo128.png" alt="" width="128" height="128"><span class="app-logo-flat" aria-hidden="true"></span>
+      <span class="app-logo-text">TogetherTunes</span></a>
+  </header>
+  <main class="login-main">
+    <h1>Log in</h1>
+    <p id="login-message" class="admin-message" hidden></p>
+    <p id="login-status" role="status" hidden></p>
+    <p id="provider-error" class="error" role="alert" hidden></p>
+    <form id="login-form" class="form" method="post">
+      <label>Username
+        <input name="username" autocomplete="username" required maxlength="32" autofocus>
+      </label>
+      <label>Password
+        <input name="password" type="password" autocomplete="current-password" required maxlength="1024">
+      </label>
+      <button type="submit">Log in</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </form>
+    <div id="login-providers" hidden>
+      <p>Or log in with:</p>
+      <ul id="login-provider-list"></ul>
+    </div>
+    <p>No account yet? <a id="register-link" href="/register">Register</a></p>
+  </main>
+</body>
+</html>

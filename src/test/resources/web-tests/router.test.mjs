@@ -22,12 +22,6 @@ function view(name, params = {}, path) {
 test("fixed views, with and without the trailing slash and under the old page names", () => {
   const cases = {
     "/": view("home", {}, "/"), "/index.html": view("home", {}, "/"),
-    "/login": view("login", {}, "/login"), "/login.html": view("login", {}, "/login"),
-    "/register": view("register", {}, "/register"), "/register.html": view("register", {}, "/register"),
-    "/authorize": view("authorize", {}, "/authorize"),
-    "/link": view("link", {}, "/link"),
-    "/password": view("password", {}, "/password"), "/password.html": view("password", {}, "/password"),
-    "/setup": view("setup", {}, "/setup"), "/setup.html": view("setup", {}, "/setup"),
     "/rooms": view("rooms", {}, "/rooms/"), "/rooms/": view("rooms", {}, "/rooms/"),
     // the provisional UI's library page and playlist list are gone: their old links show All My Songs
     "/library": view("list", { list: "songs" }, "/songs"), "/library/": view("list", { list: "songs" }, "/songs"),
@@ -44,6 +38,30 @@ test("fixed views, with and without the trailing slash and under the old page na
     "/search": view("list", { list: "search" }, "/search"), "/search/": view("list", { list: "search" }, "/search"),
   };
   for (const [path, route] of Object.entries(cases)) assert.deepEqual(R.routeOf(path), route, path);
+});
+
+test("the login pages are standalone documents, never views (docs/ui.md#login-pages)", () => {
+  for (const path of ["/login", "/login.html", "/register", "/register.html", "/password", "/password.html",
+    "/setup", "/setup.html", "/authorize", "/link"]) {
+    assert.deepEqual(R.routeOf(path), { kind: "other" }, path);
+    // Going there leaves the app, also while a room plays (the shell opens Log in / Register in a popup).
+    for (const playing of [isLounge, undefined]) {
+      assert.equal(R.decide(path + "?next=%2F", "https://tt.example/library/", playing, click()), "browser", path);
+      assert.equal(R.decide(path, "https://tt.example/library/", playing), "browser", path + " (script)");
+    }
+  }
+  // Only these paths: a room or list named like them is still a view.
+  assert.equal(R.routeOf("/rooms/login").kind, "view");
+  assert.equal(R.routeOf("/login/x").kind, "view");
+});
+
+test("plainClick: only the main button, no modifiers, no other target, no download", () => {
+  assert.equal(R.plainClick(click()), true);
+  assert.equal(R.plainClick(click({ target: "_self" })), true);
+  for (const over of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 },
+    { defaultPrevented: true }, { target: "_blank" }, { download: true }]) {
+    assert.equal(R.plainClick(click(over)), false, JSON.stringify(over));
+  }
 });
 
 test("deep links: rooms, room management, items and playlists", () => {
@@ -121,8 +139,8 @@ test("every view has a template, and every view but Not found a module", () => {
 
 test("without a playing room, every view is shown in place", () => {
   for (const href of ["/library/", "/playlists/", "/playlists/x", "/account/", "/admin/#roles", "/", "/rooms/",
-    "/items/abc", "/rooms/lounge", "/rooms/other", "/rooms/other?mode=remote", "/rooms/other/manage", "/login?next=%2F",
-    "/login.html", "/register", "/password", "/setup", "/nope", "https://tt.example/library/"]) {
+    "/items/abc", "/rooms/lounge", "/rooms/other", "/rooms/other?mode=remote", "/rooms/other/manage", "/nope",
+    "https://tt.example/library/"]) {
     assert.equal(R.decide(href, HERE, undefined, click()), "view", href);
     assert.equal(R.decide(href, "https://tt.example/library/", undefined), "view", href + " (script)");
   }
@@ -131,7 +149,7 @@ test("without a playing room, every view is shown in place", () => {
   assert.equal(R.decide("?id=y", "https://tt.example/playlists/?id=x", undefined, click()), "view");
 });
 
-test("while a room plays: other views, other rooms and the login views in place, its own view shown again", () => {
+test("while a room plays: other views and other rooms in place, its own view shown again", () => {
   for (const href of ["/library/", "/playlists/", "/playlists/?id=x", "/account/", "/admin/#roles", "/", "/rooms/",
     "/items/abc", "/rooms/lounge/manage", "/rooms/other/manage", "/nope", "https://tt.example/library/"]) {
     assert.equal(R.decide(href, HERE, isLounge, click()), "view", href);
@@ -141,11 +159,6 @@ test("while a room plays: other views, other rooms and the login views in place,
   assert.equal(R.decide("/rooms/" + ID + "/", "https://tt.example/library/", isLounge), "room");
   // another room: switched to in place (the shell takes the playing one away)
   for (const href of ["/rooms/other", "/rooms/other?mode=remote", "/rooms/~0190a0b0-0000-7000-8000-000000000001"]) {
-    assert.equal(R.decide(href, "https://tt.example/library/", isLounge, click()), "view", href);
-    assert.equal(R.decide(href, "https://tt.example/library/", isLounge), "view", href + " (script)");
-  }
-  for (const href of ["/login?next=%2F", "/login.html", "/register",
-    "/password.html", "/setup"]) {
     assert.equal(R.decide(href, "https://tt.example/library/", isLounge, click()), "view", href);
     assert.equal(R.decide(href, "https://tt.example/library/", isLounge), "view", href + " (script)");
   }

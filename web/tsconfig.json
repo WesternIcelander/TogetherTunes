@@ -32,5 +32,7 @@
     "inlineSources": true,
     "noEmitOnError": true
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts"],
+  // The login pages are their own project (tsconfig.login.json, kept at the Safari 15 target).
+  "exclude": ["src/auth/**"]
 }

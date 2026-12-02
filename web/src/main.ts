@@ -1,5 +1,5 @@
-// The front page's view (/). Until the first account exists, every visit goes to the setup view;
-// a user with a temporary password goes to the change-password view; a signed-in user goes on to
+// The front page's view (/). Until the first account exists, every visit goes to the setup page;
+// a user with a temporary password goes to the change-password page (both standalone login pages); a signed-in user goes on to
 // All My Songs (/songs).
 import { setupNeeded } from "./api.js";
 import { actorLabel } from "./actor.js";

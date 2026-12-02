@@ -489,6 +489,37 @@ export async function start(opts = {}) {
       return page;
     };
 
+    /**
+     * Waits for a window `opener` opened (window.open, e.g. the login popup) whose URL contains
+     * `urlIncludes`, and returns it as a page (same browser context as its opener; not closed by stop()
+     * on its own, it goes with the context). `env.popupGone(popup)` tells whether it closed again.
+     */
+    env.waitForPopup = async (opener, { urlIncludes = '', timeoutMs } = {}) => {
+      const ms = timeoutMs ?? opener.timeoutMs;
+      const targetId = await timed(`waiting for a popup (${urlIncludes})`, ms, (async () => {
+        for (;;) {
+          const { targetInfos } = await env.cdp.send('Target.getTargets');
+          const t = targetInfos.find((i) => i.type === 'page' && i.openerId === opener.targetId
+            && i.url.includes(urlIncludes) && !env.pages.some((p) => p.targetId === i.targetId));
+          if (t) return t.targetId;
+          await sleep(50);
+        }
+      })());
+      const { sessionId } = await env.cdp.send('Target.attachToTarget', { targetId, flatten: true });
+      const page = new Page(env, sessionId, targetId, undefined, { timeoutMs: opts.timeoutMs });
+      env.pages.push(page);
+      await page.send('Page.enable');
+      await page.send('Runtime.enable');
+      await page.send('Log.enable');
+      return page;
+    };
+
+    /** Whether a page (a popup) is gone (closed itself). */
+    env.popupGone = async (page) => {
+      const { targetInfos } = await env.cdp.send('Target.getTargets');
+      return !targetInfos.some((i) => i.targetId === page.targetId);
+    };
+
     /** Signs a page in as 'A' or 'B' (password login through the API; the page's cookies). */
     env.login = async (page, who) => {
       const u = manifest.users[who];

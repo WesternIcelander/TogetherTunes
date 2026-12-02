@@ -93,7 +93,7 @@ class ShellJsTest {
         assertTrue(index.contains("<nav id=\"site-nav\""));
         assertTrue(index.contains("<main id=\"app\"></main>"));
         Map<String, String> views = views();
-        assertEquals(16, views.size(), views.toString());
+        assertEquals(10, views.size(), views.toString());
         Map<String, String> templates = templates();
         assertEquals(views.keySet(), templates.keySet());
         for (Map.Entry<String, String> e : views.entrySet()) {
@@ -103,7 +103,7 @@ class ShellJsTest {
             assertFalse(templates.get(e.getKey()).contains("<script"), e.getKey());
         }
         // The old multi-page documents are gone; /test/ keeps its own pages.
-        for (String old : List.of("web/room.html", "web/item.html", "web/login.html", "web/rooms/index.html",
+        for (String old : List.of("web/room.html", "web/item.html", "web/rooms/index.html",
                 "web/library/index.html", "web/admin/index.html")) {
             assertTrue(getClass().getClassLoader().getResource(old) == null, old);
         }

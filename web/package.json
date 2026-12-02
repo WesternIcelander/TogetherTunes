@@ -4,9 +4,10 @@
   "description": "TogetherTunes web UI. Built by Maven (frontend-maven-plugin); see pom.xml.",
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.login.json",
     "watch": "tsc -p tsconfig.json --watch",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "watch-login": "tsc -p tsconfig.login.json --watch",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.login.json --noEmit"
   },
   "devDependencies": {
     "typescript": "7.0.2"

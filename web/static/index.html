@@ -12,8 +12,10 @@
   <link rel="icon" type="image/png" sizes="128x128" href="/img/logo128.png">
   <link rel="apple-touch-icon" href="/img/logo128.png">
   <link rel="stylesheet" href="/css/main.css">
-  <!-- The single-page app's one document, served for every UI path (docs/ui.md#single-page-app).
-       The shell (/js/app.js, shell.ts) shows the URL's view: a template below plus its module. -->
+  <!-- The single-page app's one document, served for every UI path (docs/ui.md#single-page-app)
+       except the login pages (login.html, register.html, password.html, setup.html, authorize.html,
+       link.html: standalone documents, docs/ui.md#login-pages). The shell (/js/app.js, shell.ts)
+       shows the URL's view: a template below plus its module. -->
   <script type="module" src="/js/app.js"></script>
 </head>
 <body>
@@ -167,109 +169,6 @@
     <p id="status">Loading...</p>
     <p id="links" hidden></p>
     <p class="muted">Test pages: <a href="/test/ws-echo.html">WebSocket echo</a></p>
-  </template>
-
-  <template id="view-login" data-title="Log in · TogetherTunes">
-
-    <h1>Log in</h1>
-    <p id="login-message" class="admin-message" hidden></p>
-    <p id="login-status" role="status" hidden></p>
-    <p id="provider-error" class="error" role="alert" hidden></p>
-    <p id="provider-status" role="status" hidden></p>
-    <form id="login-form" class="form" method="post">
-      <label>Username
-        <input name="username" autocomplete="username" required maxlength="32" autofocus>
-      </label>
-      <label>Password
-        <input name="password" type="password" autocomplete="current-password" required maxlength="1024">
-      </label>
-      <button type="submit">Log in</button>
-      <p id="login-error" class="error" role="alert"></p>
-    </form>
-    <div id="login-providers" hidden>
-      <p>Or log in with:</p>
-      <ul id="login-provider-list"></ul>
-    </div>
-    <p>No account yet? <a id="register-link" href="/register">Register</a></p>
-  </template>
-
-  <template id="view-register" data-title="Register · TogetherTunes">
-
-    <h1>Create an account</h1>
-    <p id="register-message" class="admin-message" hidden></p>
-    <p id="register-status" role="status" hidden></p>
-    <form id="register-form" class="form" method="post">
-      <label>Username
-        <input name="username" autocomplete="username" required minlength="3" maxlength="32"
-               pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" autofocus>
-      </label>
-      <small>3 to 32 characters: letters, digits, '.', '_' and '-'.</small>
-      <label>Display name (optional)
-        <input name="displayName" autocomplete="nickname" maxlength="64">
-      </label>
-      <label>Password
-        <input name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="1024">
-      </label>
-      <small>At least 10 characters.</small>
-      <label>Repeat password
-        <input name="password2" type="password" autocomplete="new-password" required minlength="10" maxlength="1024">
-      </label>
-      <label>Invite code (if registration is by invitation)
-        <input name="invite" autocomplete="off" maxlength="64">
-      </label>
-      <button type="submit">Create account</button>
-      <p id="register-error" class="error" role="alert"></p>
-    </form>
-    <p>Already have an account? <a id="login-link" href="/login">Log in</a></p>
-  </template>
-
-  <template id="view-password" data-title="Change password · TogetherTunes">
-
-    <h1>Change password</h1>
-    <p id="password-status" role="status">Loading...</p>
-    <form id="password-form" class="form" method="post" hidden>
-      <p id="password-temporary" hidden>Your password is a temporary one set by an administrator.
-        Choose your own password to continue.</p>
-      <input name="username" autocomplete="username" hidden>
-      <label>Current password
-        <input name="currentPassword" type="password" autocomplete="current-password" required maxlength="1024">
-      </label>
-      <label>New password
-        <input name="newPassword" type="password" autocomplete="new-password" required minlength="10" maxlength="1024">
-      </label>
-      <small>At least 10 characters.</small>
-      <label>Repeat new password
-        <input name="newPassword2" type="password" autocomplete="new-password" required minlength="10" maxlength="1024">
-      </label>
-      <small>Changing your password logs you out on every other device.</small>
-      <button type="submit">Change password</button>
-      <p id="password-error" class="error" role="alert"></p>
-    </form>
-  </template>
-
-  <template id="view-setup" data-title="TogetherTunes setup">
-    <h1>Welcome to TogetherTunes</h1>
-    <p id="setup-status">Checking setup...</p>
-    <form id="setup-form" class="form" method="post" hidden>
-      <p>Create the administrator account. This is the first account on this server; it gets the <code>admin</code> role.</p>
-      <label>Username
-        <input name="username" autocomplete="username" required minlength="3" maxlength="32"
-               pattern="[A-Za-z0-9][A-Za-z0-9._\-]*">
-      </label>
-      <small>3 to 32 characters: letters, digits, '.', '_' and '-'.</small>
-      <label>Display name (optional)
-        <input name="displayName" autocomplete="nickname" maxlength="64">
-      </label>
-      <label>Password
-        <input name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="1024">
-      </label>
-      <small>At least 10 characters.</small>
-      <label>Repeat password
-        <input name="password2" type="password" autocomplete="new-password" required minlength="10" maxlength="1024">
-      </label>
-      <button type="submit">Create administrator</button>
-      <p id="setup-error" class="error" role="alert"></p>
-    </form>
   </template>
 
   <template id="view-rooms" data-title="Rooms · TogetherTunes">
@@ -836,62 +735,6 @@
       <button type="button" id="list-select-queue">Add to Queue</button>
       <button type="button" id="list-select-cancel">Cancel</button>
     </div>
-  </template>
-
-  <template id="view-authorize" data-title="Authorize app · TogetherTunes">
-    <h1>Authorize app</h1>
-    <p id="authorize-status" role="status">Checking the request...</p>
-    <div id="authorize-error" hidden>
-      <p id="authorize-error-text" class="error" role="alert"></p>
-      <p>Start the login again from the app. <a href="/">Go to the front page</a>.</p>
-    </div>
-    <div id="authorize-consent" class="form authorize-consent" hidden>
-      <p id="authorize-question" class="authorize-question"></p>
-      <div class="authorize-account">
-        <span id="authorize-avatar"></span>
-        <span><strong id="authorize-name"></strong><br><small id="authorize-username"></small></span>
-      </div>
-      <p><small>The app can use TogetherTunes as you until you sign out in the app or revoke it in
-        Settings &rarr; Sessions.</small></p>
-      <div class="authorize-buttons">
-        <button type="button" id="authorize-allow">Allow</button>
-        <button type="button" id="authorize-deny">Deny</button>
-      </div>
-      <p>Not you? <button type="button" id="authorize-logout" class="link">Log out</button></p>
-      <p id="authorize-decision-error" class="error" role="alert"></p>
-    </div>
-    <p id="authorize-done" role="status" hidden></p>
-  </template>
-
-  <template id="view-link" data-title="Link a device · TogetherTunes">
-    <h1>Link a device</h1>
-    <p id="link-status" role="status">Loading...</p>
-    <form id="link-form" class="form" method="post" hidden>
-      <p>Enter the code the TogetherTunes app shows on your device.</p>
-      <label>Code
-        <input id="link-code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false"
-          maxlength="32" placeholder="XXXX-XXXX" required class="link-code">
-      </label>
-      <button type="submit">Continue</button>
-      <p id="link-error" class="error" role="alert"></p>
-    </form>
-    <div id="link-consent" class="form authorize-consent" hidden>
-      <p id="link-question" class="authorize-question"></p>
-      <p>Code: <strong id="link-shown-code" class="link-code"></strong>. Check that your device shows the same code.</p>
-      <div class="authorize-account">
-        <span id="link-avatar"></span>
-        <span><strong id="link-name"></strong><br><small id="link-username"></small></span>
-      </div>
-      <p><small>The app can use TogetherTunes as you until you sign out in the app or revoke it in
-        Settings &rarr; Sessions.</small></p>
-      <div class="authorize-buttons">
-        <button type="button" id="link-allow">Allow</button>
-        <button type="button" id="link-deny">Deny</button>
-      </div>
-      <p>Not you? <button type="button" id="link-logout" class="link">Log out</button></p>
-      <p id="link-decision-error" class="error" role="alert"></p>
-    </div>
-    <p id="link-done" role="status" hidden></p>
   </template>
 
   <template id="view-not-found" data-title="Not found · TogetherTunes">

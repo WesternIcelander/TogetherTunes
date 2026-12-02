@@ -1,20 +1,16 @@
-// The app login's device code page (/link, docs/auth.md#app-login "Device code", docs/ui.md#app-login-consent).
+// The app login's device code page (/link, a standalone page: docs/ui.md#login-pages; docs/auth.md#app-login "Device code", docs/ui.md#app-login-consent).
 // An app that can't use the system browser shows a user code and this address; the user opens it on
-// any device. Not signed in → the login view, then back (keeping ?code=); signed in → a field for the
+// any device. Not signed in → the login page, then back (keeping ?code=); signed in → a field for the
 // code (prefilled from ?code=), Continue checks it (POST /api/oauth/device/lookup), then the same
 // consent page as /authorize with Allow / Deny (POST /api/oauth/device/approve). The server checks the
 // code, counts wrong ones and decides; the page only shows the result.
 //
 // Part of the app login flow: keeps the iOS 15 / Safari 15.0 syntax baseline (docs/apps.md#when-the-app-ships).
-import { api, ApiError } from "./api.js";
-import { avatarElement } from "./avatar.js";
-import { consentQuestion, linkCodeFromSearch, linkDoneText, linkErrorText } from "./applogin.js";
-import { LOGIN_PAGE, message, onReady, renderNav, requireUser, withNext } from "./session.js";
-import { viewScope } from "./nav.js";
-
-/** This view's start (before any await): its signal, and its elements only. */
-const VIEW = viewScope(import.meta.url);
-const element = VIEW.element;
+import { api, ApiError } from "../api.js";
+import { avatarElement } from "../avatar.js";
+import { consentQuestion, linkCodeFromSearch, linkDoneText, linkErrorText } from "../applogin.js";
+import { LOGIN_PAGE, PASSWORD_PAGE, withNext } from "../loginflow.js";
+import { element, here as herePath, loadMe, message, onReady } from "./page.js";
 
 interface Pending {
   userCode: string;
@@ -26,10 +22,17 @@ function errorText(e: unknown): string {
 }
 
 async function start(): Promise<void> {
-  const me = await requireUser(VIEW);
-  if (me === null || VIEW.signal.aborted) return;
-  renderNav(me);
-  const here = VIEW.path + VIEW.search;
+  const here = herePath();
+  const me = await loadMe();
+  // Log in (or replace a temporary password) first, then come back here (keeping ?code=).
+  if (me.kind !== "user") {
+    location.replace(withNext(LOGIN_PAGE, here));
+    return;
+  }
+  if (me.mustChangePassword) {
+    location.replace(withNext(PASSWORD_PAGE, here));
+    return;
+  }
 
   const form = element<HTMLFormElement>("link-form");
   const input = element<HTMLInputElement>("link-code");
@@ -39,7 +42,7 @@ async function start(): Promise<void> {
   const deny = element<HTMLButtonElement>("link-deny");
   const decisionError = element<HTMLParagraphElement>("link-decision-error");
   const logoutButton = element<HTMLButtonElement>("link-logout");
-  input.value = linkCodeFromSearch(VIEW.search);
+  input.value = linkCodeFromSearch(location.search);
   element("link-status").hidden = true;
   form.hidden = false;
   if (input.value === "") input.focus();
@@ -96,7 +99,7 @@ async function start(): Promise<void> {
   };
   allow.addEventListener("click", () => decide("allow"));
   deny.addEventListener("click", () => decide("deny"));
-  // "Not you? Log out": logs out and goes to the login view, which comes back here.
+  // "Not you? Log out": logs out and goes to the login page, which comes back here.
   logoutButton.addEventListener("click", () => {
     logoutButton.disabled = true;
     api("POST", "/api/auth/logout").then(() => {

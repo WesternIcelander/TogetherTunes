@@ -66,29 +66,83 @@ class WebBuildTest {
         assertTrue(read("web/index.html").contains("href=\"/test/ws-echo.html\""));
     }
 
-    @Test
-    void setupPageIsPackaged() throws IOException {
-        String page = read("web/index.html");
-        assertTrue(page.contains("<template id=\"view-setup\""), page);
-        assertTrue(read("web/js/router.js").contains("module: \"setup\""));
-        assertTrue(read("web/js/setup.js").contains("from \"./api.js\""));
-        assertTrue(read("web/js/api.js").contains("\"/api/setup\""));
-    }
+    /** The login pages (docs/ui.md#login-pages): standalone documents with their own scripts under /js/login/. */
+    static final List<String> LOGIN_PAGES = List.of("login", "register", "password", "setup", "authorize", "link");
 
     @Test
-    void accountPagesArePackaged() throws IOException {
+    void loginPagesArePackaged() throws IOException {
         String index = read("web/index.html");
         String router = read("web/js/router.js");
-        for (String page : List.of("login", "register", "password", "account")) {
-            assertTrue(index.contains("<template id=\"view-" + page + "\""), page);
-            assertTrue(router.contains("module: \"" + page + "\""), page);
-            assertTrue(read("web/js/" + page + ".js").contains("from \"./session.js\""), page);
+        for (String page : LOGIN_PAGES) {
+            String html = read("web/" + page + ".html");
+            assertTrue(html.contains("<script type=\"module\" src=\"/js/login/auth/" + page + ".js\"></script>"), page);
+            assertTrue(html.contains("href=\"/css/main.css\""), page);
+            assertTrue(html.contains("localStorage.getItem(\"tt.theme\")"), page + ": the appearance head script");
+            assertFalse(html.contains("/js/app.js"), page + ": not the single-page app");
+            assertFalse(html.contains("<template"), page);
+            // No longer a view of the single-page app.
+            assertFalse(index.contains("<template id=\"view-" + page + "\""), page);
+            assertFalse(router.contains("module: \"" + page + "\""), page);
+            assertNull(WebBuildTest.class.getClassLoader().getResource("web/js/" + page + ".js"), page);
+            read("web/js/login/auth/" + page + ".js");
         }
-        String accountJs = read("web/js/account.js");
-        assertTrue(accountJs.contains("\"/api/me/sessions\""), accountJs);
-        assertTrue(read("web/js/login.js").contains("\"/api/auth/login\""));
-        assertTrue(read("web/js/register.js").contains("\"/api/auth/register\""));
-        assertTrue(read("web/js/password.js").contains("\"/api/me/password\""));
+        assertTrue(read("web/js/login/auth/setup.js").contains("from \"../api.js\""));
+        assertTrue(read("web/js/login/api.js").contains("\"/api/setup\""));
+        assertTrue(read("web/js/login/auth/login.js").contains("\"/api/auth/login\""));
+        assertTrue(read("web/js/login/auth/login.js").contains("mustChangePassword"));
+        assertTrue(read("web/js/login/auth/register.js").contains("\"/api/auth/register\""));
+        assertTrue(read("web/js/login/auth/password.js").contains("\"/api/me/password\""));
+        assertTrue(index.contains("<template id=\"view-account\""));
+        assertTrue(read("web/js/account.js").contains("\"/api/me/sessions\""));
+    }
+
+    /**
+     * The login pages are their own TypeScript project (web/tsconfig.login.json) at the Safari 15
+     * target, compiled into /js/login/, and import nothing of the single-page app: a later raise of the
+     * SPA's target (web/tsconfig.json) can't reach them (docs/apps.md#when-the-app-ships).
+     */
+    @Test
+    void loginPagesAreTheirOwnProjectAtTheSafari15Baseline() throws IOException, URISyntaxException {
+        String config = Files.readString(Path.of("web/tsconfig.login.json"), StandardCharsets.UTF_8);
+        assertTrue(config.contains("\"target\": \"ES2022\""), config);
+        assertTrue(config.contains("\"lib\": [\"ES2021\", \"DOM\", \"DOM.Iterable\"]"), config);
+        assertTrue(config.contains("\"outDir\": \"../target/classes/web/js/login\""), config);
+        assertTrue(config.contains("\"include\": [\"src/auth/**/*.ts\"]"), config);
+        assertFalse(config.contains("\"extends\""), "standalone: the SPA's options don't reach it");
+        assertTrue(Files.readString(Path.of("web/tsconfig.json"), StandardCharsets.UTF_8)
+                .contains("\"exclude\": [\"src/auth/**\"]"));
+        assertTrue(Files.readString(Path.of("web/package.json"), StandardCharsets.UTF_8)
+                .contains("tsc -p tsconfig.login.json"));
+
+        URL dir = WebBuildTest.class.getClassLoader().getResource("web/js/login");
+        assertNotNull(dir, "web/js/login is missing from the classpath");
+        Path root = Path.of(dir.toURI());
+        List<String> found = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        Pattern imports = Pattern.compile("from \"([^\"]+)\"|import\\(\"([^\"]+)\"\\)");
+        try (Stream<Path> paths = Files.walk(root)) {
+            for (Path p : paths.filter(f -> f.toString().endsWith(".js")).sorted().toList()) {
+                String name = root.relativize(p).toString().replace('\\', '/');
+                names.add(name);
+                String js = Files.readString(p, StandardCharsets.UTF_8);
+                found.addAll(unsupportedFeatures("login/" + name, js));
+                // Imports stay inside /js/login/: relative, never up and out of it.
+                Matcher m = imports.matcher(js);
+                while (m.find()) {
+                    String spec = m.group(1) != null ? m.group(1) : m.group(2);
+                    boolean inside = spec.startsWith("./")
+                            || spec.startsWith("../") && !spec.startsWith("../../") && name.startsWith("auth/");
+                    assertTrue(inside, name + " imports " + spec);
+                }
+            }
+        }
+        assertTrue(names.contains("auth/login.js") && names.contains("auth/popupdone.js"), names.toString());
+        for (String spa : List.of("shell.js", "frame.js", "router.js", "nav.js", "session.js", "room.js", "roomclient.js",
+                "listen.js", "listensync.js", "media.js", "modal.js", "dom.js", "app.js", "mobile.js", "panels.js")) {
+            assertFalse(names.contains(spa), "the login pages import " + spa);
+        }
+        assertFalse(found.size() > 0,
+                "the login pages use features newer than Safari 15.0:\n  " + String.join("\n  ", found));
     }
 
     @Test
@@ -96,11 +150,12 @@ class WebBuildTest {
         String session = read("web/js/session.js");
         // A temporary password sends the user to the change-password page first.
         assertTrue(session.contains("mustChangePassword"), session);
-        assertTrue(session.contains("\"/password\""), session);
-        assertTrue(session.contains("\"/login\""), session);
+        assertTrue(session.contains("PASSWORD_PAGE"), session);
+        assertTrue(session.contains("LOGIN_PAGE"), session);
+        String flow = read("web/js/loginflow.js");
+        assertTrue(flow.contains("\"/password\"") && flow.contains("\"/login\""), flow);
         // Administration is linked for any admin.* permission.
         assertTrue(session.contains("\"admin.\""), session);
-        assertTrue(read("web/js/login.js").contains("mustChangePassword"));
         for (String script : List.of("main", "admin", "account")) {
             assertTrue(read("web/js/" + script + ".js").contains("from \"./session.js\""), script);
         }

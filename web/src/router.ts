@@ -5,15 +5,17 @@
 // The server sends the same document (index.html) for every UI path (StaticFiles.isAppPath, which
 // follows the same rules as `isAppPath` here); the shell routes it to a view. Paths with their own
 // server routes (the API, media, streams, OIDC, the room short link, the WebSocket, the test pages
-// and the static files) are never views.
+// and the static files) are never views, and neither are the login pages (/login, /register,
+// /password, /setup, /authorize, /link: standalone documents, docs/ui.md#login-pages): going there
+// leaves the app (the shell opens Log in and Register links in a popup instead, loginflow.ts).
 //
 // While a room plays in the background (listen mode, another view shown), a link to another room
-// switches rooms in place, and everything else is shown in place too, the login, register, password
-// and setup views included (a login re-identifies the page without a reload: nav.ts identityChanged).
+// switches rooms in place, and everything else of the app is shown in place too.
+import { LOGIN_PAGE_PATHS } from "./loginflow.js";
 
 /** The views of the app. Each has a `<template id="view-…">` in index.html and (most) a module. */
-export type ViewName = "home" | "login" | "register" | "password" | "setup" | "rooms" | "room" | "roomManage"
-  | "encodes" | "account" | "admin" | "item" | "list" | "authorize" | "link" | "notFound";
+export type ViewName = "home" | "rooms" | "room" | "roomManage" | "encodes" | "account" | "admin" | "item" | "list"
+  | "notFound";
 
 /**
  * The desktop layout's middle lists (docs/ui.md#layout-desktop), all shown by the `list` view:
@@ -27,7 +29,7 @@ export interface ViewRoute {
   view: ViewName;
   /** Path parameters (`ref` for rooms, `id` for items and playlists), decoded. */
   params: Record<string, string>;
-  /** The view's own spelling of the path (aliases such as `/login.html` or `/library/` map to it). */
+  /** The view's own spelling of the path (aliases such as `/index.html` or `/library/` map to it). */
   path: string;
 }
 
@@ -44,10 +46,6 @@ export interface ViewInfo {
 
 export const VIEWS: Readonly<Record<ViewName, ViewInfo>> = {
   home: { template: "view-home", module: "main" },
-  login: { template: "view-login", module: "login" },
-  register: { template: "view-register", module: "register" },
-  password: { template: "view-password", module: "password" },
-  setup: { template: "view-setup", module: "setup" },
   rooms: { template: "view-rooms", module: "rooms" },
   room: { template: "view-room", module: "room" },
   roomManage: { template: "view-room-manage", module: "roommanage" },
@@ -56,8 +54,6 @@ export const VIEWS: Readonly<Record<ViewName, ViewInfo>> = {
   admin: { template: "view-admin", module: "admin" },
   item: { template: "view-item", module: "item" },
   list: { template: "view-list", module: "libview" },
-  authorize: { template: "view-authorize", module: "authorize" },
-  link: { template: "view-link", module: "link" },
   notFound: { template: "view-not-found" },
 };
 
@@ -71,14 +67,6 @@ export const SERVER_PREFIXES: readonly string[] = ["api", "media", "live", "auth
 const FIXED: Record<string, [ViewName, string]> = {
   "/": ["home", "/"],
   "/index.html": ["home", "/"],
-  "/login": ["login", "/login"],
-  "/login.html": ["login", "/login"],
-  "/register": ["register", "/register"],
-  "/register.html": ["register", "/register"],
-  "/password": ["password", "/password"],
-  "/password.html": ["password", "/password"],
-  "/setup": ["setup", "/setup"],
-  "/setup.html": ["setup", "/setup"],
   "/rooms": ["rooms", "/rooms/"],
   "/rooms/": ["rooms", "/rooms/"],
   "/encodes": ["encodes", "/encodes/"],
@@ -87,10 +75,6 @@ const FIXED: Record<string, [ViewName, string]> = {
   "/account/": ["account", "/account/"],
   "/admin": ["admin", "/admin/"],
   "/admin/": ["admin", "/admin/"],
-  // The app login's consent page (docs/auth.md#app-login); its query is the authorization request.
-  "/authorize": ["authorize", "/authorize"],
-  // The device code page (docs/auth.md#app-login "Device code"); `?code=` prefills the field.
-  "/link": ["link", "/link"],
 };
 
 /**
@@ -127,7 +111,8 @@ function decodeSegment(s: string): string | undefined {
 }
 
 /**
- * Whether the server sends index.html for this path when no file is there (StaticFiles.isAppPath):
+ * Whether the server sends index.html for this path when no file is there (StaticFiles.isAppPath;
+ * the login pages are answered before it, StaticFiles.LOGIN_PAGES):
  * not under one of {@link SERVER_PREFIXES}, no empty, dot or dot-file segments (but a trailing
  * slash), no backslash or NUL, and not file-like (a last segment with a dot, other than the old
  * `.html` page names).
@@ -148,7 +133,7 @@ export function isAppPath(pathname: string): boolean {
 
 /** The route of a path on this site (`location.pathname`, still percent-encoded). */
 export function routeOf(pathname: string): Route {
-  if (!isAppPath(pathname)) return { kind: "other" };
+  if (!isAppPath(pathname) || LOGIN_PAGE_PATHS.indexOf(pathname) >= 0) return { kind: "other" };
   const fixed = FIXED[pathname];
   if (fixed !== undefined) return { kind: "view", view: fixed[0], params: {}, path: fixed[1] };
   const list = LISTS[pathname];
@@ -238,6 +223,18 @@ export interface ClickInfo {
 }
 
 /**
+ * Whether a link click is a plain one the page may handle: the main button, no modifier keys, not
+ * already handled, no other target window, not a download. Anything else is left to the browser.
+ */
+export function plainClick(click: ClickInfo): boolean {
+  if (click.defaultPrevented || click.button !== 0) return false;
+  if (click.ctrlKey || click.metaKey || click.shiftKey || click.altKey) return false;
+  const target = click.target.trim().toLowerCase();
+  if (target !== "" && target !== "_self") return false;
+  return !click.download;
+}
+
+/**
  * What to do with a navigation to `href`:
  * - "browser": leave it to the browser (a new document, a new tab, another site, ...);
  * - "hash": same view, only the fragment differs: the browser scrolls, nothing is loaded;
@@ -254,13 +251,7 @@ export type Decision = "browser" | "hash" | "room" | "view";
  */
 export function decide(href: string, current: string, playingRoom: ((ref: string) => boolean) | undefined,
                        click?: ClickInfo): Decision {
-  if (click !== undefined) {
-    if (click.defaultPrevented || click.button !== 0) return "browser";
-    if (click.ctrlKey || click.metaKey || click.shiftKey || click.altKey) return "browser";
-    const target = click.target.trim().toLowerCase();
-    if (target !== "" && target !== "_self") return "browser";
-    if (click.download) return "browser";
-  }
+  if (click !== undefined && !plainClick(click)) return "browser";
   let to: URL;
   let from: URL;
   try {

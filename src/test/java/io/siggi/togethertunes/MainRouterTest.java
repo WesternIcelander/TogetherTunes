@@ -154,8 +154,7 @@ class MainRouterTest {
         String index = get("/").body();
         for (String path : List.of("/", "/index.html", "/rooms/", "/rooms", "/library/", "/library", "/playlists/",
                 "/playlists/?id=0190abcd-ef01-7000-8000-000000000001", "/playlists/0190abcd-ef01-7000-8000-000000000001",
-                "/encodes/", "/account/", "/admin/", "/login", "/login.html?next=%2F", "/register", "/password",
-                "/setup", "/setup.html", "/items/0190abcd-ef01-7000-8000-000000000001", "/rooms/my-room",
+                "/encodes/", "/account/", "/admin/", "/items/0190abcd-ef01-7000-8000-000000000001", "/rooms/my-room",
                 "/rooms/my-room?mode=remote", "/rooms/my-room/manage", "/no/such/view")) {
             HttpResponse<String> page = get(path);
             assertAppDocument(path, page);
@@ -163,7 +162,7 @@ class MainRouterTest {
         }
         // The shell imports each view's module under ?mount=N.
         for (String module : List.of("app", "shell", "router", "main", "rooms", "room", "roommanage", "libview",
-                "encodes", "account", "admin", "item", "login", "register", "password", "setup")) {
+                "encodes", "account", "admin", "item")) {
             HttpResponse<String> js = get("/js/" + module + ".js?mount=7");
             assertEquals(200, js.statusCode(), module);
             assertTrue(js.headers().firstValue("Content-Type").orElse("").startsWith("text/javascript"), module);
@@ -301,13 +300,54 @@ class MainRouterTest {
     @Test
     void setupPageLoads() throws Exception {
         HttpResponse<String> page = get("/setup");
-        assertAppDocument("/setup", page);
-        assertTrue(page.body().contains("<template id=\"view-setup\""), page.body());
-        HttpResponse<String> script = get("/js/setup.js");
+        assertLoginPage("/setup", "setup", page);
+        assertTrue(page.body().contains("id=\"setup-form\""), page.body());
+        HttpResponse<String> script = get("/js/login/auth/setup.js");
         assertEquals(200, script.statusCode());
-        assertTrue(script.body().contains("\"/api/setup\"") || get("/js/api.js").body().contains("\"/api/setup\""));
+        assertTrue(script.body().contains("\"/api/setup\"") || get("/js/login/api.js").body().contains("\"/api/setup\""));
         assertTrue(get("/js/main.js").body().contains("SETUP_PAGE"), "the home page sends you to setup");
-        assertTrue(get("/js/session.js").body().contains("\"/setup\""));
+        assertTrue(get("/js/loginflow.js").body().contains("\"/setup\""));
+    }
+
+    /** A login page (docs/ui.md#login-pages): its own document and script, never the app's, and not framable. */
+    private static void assertLoginPage(String path, String page, HttpResponse<String> r) {
+        assertEquals(200, r.statusCode(), path);
+        assertEquals("text/html; charset=utf-8", r.headers().firstValue("Content-Type").orElse(""), path);
+        String body = r.body();
+        assertEquals(1, body.split("<script type=\"module\"", -1).length - 1, path);
+        assertTrue(body.contains("<script type=\"module\" src=\"/js/login/auth/" + page + ".js\"></script>"), path);
+        assertFalse(body.contains("/js/app.js"), path);
+        assertFalse(body.contains("<template"), path);
+        assertEquals("frame-ancestors 'none'", r.headers().firstValue("Content-Security-Policy").orElse(""), path);
+        assertEquals("DENY", r.headers().firstValue("X-Frame-Options").orElse(""), path);
+    }
+
+    /** The login pages leave the single-page app: their own documents, at the same URLs and old names. */
+    @Test
+    void loginPagesAreStandaloneDocuments() throws Exception {
+        Map<String, String> pages = new java.util.LinkedHashMap<>();
+        pages.put("/login", "login");
+        pages.put("/login?next=%2Fsongs&popup=1", "login");
+        pages.put("/login.html?next=%2F", "login");
+        pages.put("/register", "register");
+        pages.put("/register.html", "register");
+        pages.put("/password", "password");
+        pages.put("/password.html", "password");
+        pages.put("/setup", "setup");
+        pages.put("/setup.html", "setup");
+        pages.put("/authorize?client_id=x", "authorize");
+        pages.put("/link?code=BCDF-GHJK", "link");
+        for (Map.Entry<String, String> e : pages.entrySet()) {
+            assertLoginPage(e.getKey(), e.getValue(), get(e.getKey()));
+            HttpResponse<String> js = get("/js/login/auth/" + e.getValue() + ".js");
+            assertEquals(200, js.statusCode(), e.getValue());
+            assertTrue(js.headers().firstValue("Content-Type").orElse("").startsWith("text/javascript"), e.getValue());
+            // The app's own copies are gone.
+            assertEquals(404, get("/js/" + e.getValue() + ".js").statusCode(), e.getValue());
+        }
+        // Other spellings aren't login pages.
+        assertAppDocument("/login/x", get("/login/x"));
+        assertAppDocument("/rooms/login", get("/rooms/login"));
     }
 
     private HttpResponse<String> postJson(String path, String body, String cookie) throws IOException, InterruptedException {

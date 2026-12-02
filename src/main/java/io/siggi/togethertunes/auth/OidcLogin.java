@@ -44,8 +44,8 @@ import java.util.Objects;
  *       {@code code_challenge} / {@code code_challenge_method=S256}. {@code intent=link} needs a
  *       logged-in user and remembers who. {@code next} must be a local path ({@code /…}, not
  *       {@code //…}); anything else becomes {@code /}. {@code popup=1} (logins only, ignored for a
- *       link) marks a login started in a popup window (docs/ui.md#single-page-app): its end, success
- *       or failure, goes to {@link #POPUP_DONE_PAGE} instead of {@code next} or the login page.</li>
+ *       link) marks a login started in the single-page app's login popup (docs/ui.md#login-pages): its
+ *       end, success or failure, goes to {@link #POPUP_DONE_PAGE} instead of {@code next} or the login page.</li>
  *   <li>{@code GET /auth/oidc/{slug}/callback?state&code} (the redirect URI
  *       {@code {publicBaseUrl}/auth/oidc/{slug}/callback}): takes the pending login out of the
  *       store (<b>a state is good for one callback</b>, also a failed one, and for
@@ -57,9 +57,11 @@ import java.util.Objects;
  * </ul>
  *
  * <p><b>Popup logins:</b> {@code GET} {@value #POPUP_DONE_PAGE} ({@code ?error=<code>} on failure) is a
- * tiny page whose script ({@code /js/popupdone.js}) tells the page that opened the popup how the
- * login ended (same-origin {@code postMessage}, and a {@code BroadcastChannel} for when the provider's
- * pages cut the opener link) and closes the window.
+ * tiny page whose script ({@code /js/login/auth/popupdone.js}, a login page's script) finishes the login
+ * in the popup: logged in, it tells the page that opened the popup (same-origin {@code postMessage},
+ * and a {@code BroadcastChannel} for when the provider's pages cut the opener link) and closes the
+ * window (after a temporary password is replaced and the guest merge is offered); failed, it goes
+ * back to the login page in the popup ({@code /login?popup=1&error=<code>}).
  *
  * <p><b>Browser binding:</b> the start sets the cookie {@value #BINDING_COOKIE} (a random token,
  * {@code HttpOnly; SameSite=Lax; Path=/auth/oidc/}, {@link #TTL_MS}) and the pending login stores its
@@ -114,7 +116,7 @@ public final class OidcLogin {
     static final String ACCOUNT_PAGE = "/account/";
     /** Where a login started in a popup ends ({@code ?error=<code>} on failure). */
     public static final String POPUP_DONE_PAGE = "/auth/popup-done";
-    /** The popup-done page: no inline script, the result is read from the URL by popupdone.js. */
+    /** The popup-done page: no inline script, the result is read from the URL by /js/login/auth/popupdone.js. */
     static final String POPUP_DONE_HTML = """
             <!doctype html>
             <html lang="en">
@@ -128,7 +130,7 @@ public final class OidcLogin {
             <main class="popup-done">
             <p id="popup-done-status" role="status">Finishing the login…</p>
             </main>
-            <script type="module" src="/js/popupdone.js"></script>
+            <script type="module" src="/js/login/auth/popupdone.js"></script>
             </body>
             </html>
             """;

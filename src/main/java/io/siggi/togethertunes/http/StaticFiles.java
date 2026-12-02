@@ -47,6 +47,10 @@ import java.util.jar.JarFile;
  *       whose client router ({@code web/src/router.ts}, same rules) picks the view: {@code /library/},
  *       {@code /rooms/{ref}}, {@code /items/{id}}, {@code /playlists/{id}}, an unknown path (the app's
  *       "Not found" view), …. Anything else is a {@code 404}.</li>
+ *   <li><b>Login pages</b> ({@code docs/ui.md#login-pages}): {@code /login}, {@code /register},
+ *       {@code /password}, {@code /setup}, {@code /authorize} and {@code /link} are standalone
+ *       documents, not the app's: {@link #LOGIN_PAGES} maps each to its own file
+ *       ({@code login.html}, …), which also answers its old {@code .html} name.</li>
  *   <li><b>Content types:</b> by extension ({@link #contentType}), {@code charset=utf-8} on text,
  *       {@code application/octet-stream} for unknown ones, plus
  *       {@code X-Content-Type-Options: nosniff}.</li>
@@ -65,6 +69,18 @@ public final class StaticFiles implements Handler, AutoCloseable {
     public static final String CLASSPATH_DIR = "web";
 
     private static final String INDEX = "index.html";
+
+    /**
+     * The login pages (docs/ui.md#login-pages): path → their own document under the root. Never the
+     * single-page app's {@code index.html}. The {@code .html} names are the files themselves.
+     */
+    public static final Map<String, String> LOGIN_PAGES = Map.of(
+            "/login", "login.html",
+            "/register", "register.html",
+            "/password", "password.html",
+            "/setup", "setup.html",
+            "/authorize", "authorize.html",
+            "/link", "link.html");
 
     /**
      * First path segments that are never the app (their own routes, the test pages and the static
@@ -254,15 +270,20 @@ public final class StaticFiles implements Handler, AutoCloseable {
             }
             file = null;
         }
+        String loginPage = LOGIN_PAGES.get(path);
+        if (file == null && loginPage != null) {
+            file = resolve("/" + loginPage);
+        }
         if (file == null && isAppPath(path)) {
             file = resolve("/" + INDEX);
         }
         if (file == null) {
             throw HttpError.notFound();
         }
-        if (file.equals(resolve("/" + INDEX))) {
-            // The web app's document can't be framed (docs/auth.md#app-login: the consent page,
-            // against clickjacking). Nothing in the app frames it; the test pages aren't this file.
+        if (file.equals(resolve("/" + INDEX)) || LOGIN_PAGES.containsValue(file.getFileName().toString())
+                && file.equals(resolve("/" + file.getFileName()))) {
+            // The web app's document and the login pages can't be framed (docs/auth.md#app-login: the
+            // consent page, against clickjacking). Nothing frames them; the test pages aren't these files.
             response.header("Content-Security-Policy", FRAME_POLICY);
             response.header("X-Frame-Options", "DENY");
         }

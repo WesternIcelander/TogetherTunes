@@ -1,25 +1,22 @@
-// The registration view (/register). Whether registration is open is the server's call
-// (`registration.mode`); when it isn't, the API's error is shown.
-import { api, ApiError, setupNeeded } from "./api.js";
-import {
-  formValue, LOGIN_PAGE, loadMe, nextPath, offerGuestMerge, onReady, onSubmit, renderNav, SETUP_PAGE,
-  withNext,
-} from "./session.js";
-import { identityChanged, navigate, viewScope } from "./nav.js";
-import { showMessage } from "./dom.js";
-
-/** This view's start (before any await): its signal, and its elements only. */
-const VIEW = viewScope(import.meta.url);
-const element = VIEW.element;
+// The registration page (/register), a standalone page (docs/ui.md#login-pages). Whether registration
+// is open is the server's call (`registration.mode`); when it isn't, the API's error is shown.
+// Registering logs the new account in, which then ends like a login (page.ts finishLogin): on to
+// `?next=`, or in the single-page app's popup (`?popup=1`) a report to the app and the window closes.
+//
+// Login-only: keeps the iOS 15 / Safari 15.0 syntax baseline (docs/apps.md#when-the-app-ships).
+import { api, ApiError, setupNeeded } from "../api.js";
+import { LOGIN_PAGE, pageUrl, SETUP_PAGE } from "../loginflow.js";
+import { element, finishLogin, formValue, loadMe, nextPath, onReady, onSubmit, popupMode, showMessage } from "./page.js";
 
 async function start(): Promise<void> {
   const form = element<HTMLFormElement>("register-form");
   const error = element<HTMLParagraphElement>("register-error");
   const status = element<HTMLParagraphElement>("register-status");
   const next = nextPath();
-  element<HTMLAnchorElement>("login-link").href = withNext(LOGIN_PAGE, next);
+  const popup = popupMode();
+  element<HTMLAnchorElement>("login-link").href = pageUrl(LOGIN_PAGE, next, popup);
   // An invite link (/register?invite=<code>) fills the code in.
-  const invite = new URLSearchParams(VIEW.search).get("invite");
+  const invite = new URLSearchParams(location.search).get("invite");
   if (invite) {
     (form.elements.namedItem("invite") as HTMLInputElement).value = invite;
   }
@@ -27,7 +24,7 @@ async function start(): Promise<void> {
   // The admin's message above the form, as text, also while registration is closed or by invite
   // (docs/auth.md#login-and-registration-messages); it comes with the login providers.
   api<{ registerMessage?: string }>("GET", "/api/auth/providers").then((r) => {
-    if (!VIEW.signal.aborted) showMessage(element("register-message"), r.registerMessage);
+    showMessage(element("register-message"), r.registerMessage);
   }).catch(() => undefined);
 
   // Handled from the start (before the checks below), so an early submit never goes to the browser.
@@ -44,27 +41,20 @@ async function start(): Promise<void> {
       });
     } catch (e) {
       if (e instanceof ApiError && e.code === "setup_required") {
-        navigate(SETUP_PAGE, true);
+        location.replace(pageUrl(SETUP_PAGE, next, popup));
         return;
       }
       throw e;
     }
-    // Logged in as the new account without a reload (docs/ui.md#single-page-app).
-    await identityChanged();
-    await offerGuestMerge();
-    navigate(next);
+    await finishLogin(false, next, popup);
   });
 
   try {
-    const needed = await setupNeeded();
-    if (VIEW.signal.aborted) return;
-    if (needed) {
-      navigate(SETUP_PAGE, true);
+    if (await setupNeeded()) {
+      location.replace(pageUrl(SETUP_PAGE, next, popup));
       return;
     }
     const me = await loadMe();
-    if (VIEW.signal.aborted) return;
-    renderNav(me);
     if (me.kind === "user") {
       status.hidden = false;
       status.textContent = `You are logged in as ${me.username}. Registering logs you in as the new account.`;

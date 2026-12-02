@@ -486,13 +486,24 @@ class AppLoginApiTest {
     }
 
     @Test
-    void theAppDocumentCantBeFramed() throws Exception {
-        for (String path : new String[] {"/", "/authorize?" + query(params()), "/rooms/", "/login", "/link?code=BCDF-GHJK"}) {
+    void theAppDocumentAndTheLoginPagesCantBeFramed() throws Exception {
+        for (String path : new String[] {"/", "/rooms/"}) {
             HttpResponse<String> r = send("GET", path, null, null, Map.of());
             assertEquals(200, r.statusCode(), path);
             assertEquals("frame-ancestors 'none'", r.headers().firstValue("Content-Security-Policy").orElse(""), path);
             assertEquals("DENY", r.headers().firstValue("X-Frame-Options").orElse(""), path);
-            assertTrue(r.body().contains("<template id=\"view-authorize\""), path);
+            assertTrue(r.body().contains("src=\"/js/app.js\""), path);
+        }
+        // The consent and device code pages are standalone login pages (docs/ui.md#login-pages), same URLs.
+        Map<String, String> pages = Map.of("/authorize?" + query(params()), "authorize", "/login", "login",
+                "/link?code=BCDF-GHJK", "link", "/authorize.html", "authorize");
+        for (Map.Entry<String, String> e : pages.entrySet()) {
+            HttpResponse<String> r = send("GET", e.getKey(), null, null, Map.of());
+            assertEquals(200, r.statusCode(), e.getKey());
+            assertEquals("frame-ancestors 'none'", r.headers().firstValue("Content-Security-Policy").orElse(""), e.getKey());
+            assertEquals("DENY", r.headers().firstValue("X-Frame-Options").orElse(""), e.getKey());
+            assertTrue(r.body().contains("src=\"/js/login/auth/" + e.getValue() + ".js\""), e.getKey());
+            assertFalse(r.body().contains("/js/app.js"), e.getKey());
         }
         // the test pages (which frame themselves) and other files are not the app document
         for (String path : new String[] {"/test/ws-auto.html", "/css/main.css"}) {

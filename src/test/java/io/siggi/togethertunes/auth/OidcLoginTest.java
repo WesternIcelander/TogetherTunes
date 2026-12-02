@@ -423,7 +423,7 @@ class OidcLoginTest {
         assertEquals(200, page.statusCode());
         assertTrue(page.headers().firstValue("Content-Type").orElse("").startsWith("text/html"));
         assertEquals("no-store", page.headers().firstValue("Cache-Control").orElse(null));
-        assertTrue(page.body().contains("src=\"/js/popupdone.js\""), page.body());
+        assertTrue(page.body().contains("src=\"/js/login/auth/popupdone.js\""), page.body());
         assertFalse(page.body().contains("<script>"), "no inline script");
     }
 

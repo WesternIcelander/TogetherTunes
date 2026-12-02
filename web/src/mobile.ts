@@ -67,12 +67,6 @@ export function mobileTab(p: MobilePlace): MobileTab {
     case "encodes":
     case "library":
     case "playlists":
-    case "login":
-    case "register":
-    case "password":
-    case "setup":
-    case "authorize":
-    case "link":
       return "account";
     default:
       return "library";

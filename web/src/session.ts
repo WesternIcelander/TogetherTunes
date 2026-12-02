@@ -1,10 +1,11 @@
-// Who is using this page (`GET /api/me`), the site navigation, and the redirects every page
+// Who is using this page (`GET /api/me`), the site navigation, and the redirects every view
 // that needs an account goes through: to the login page when nobody is logged in, and to the
-// change-password page while the password is a temporary one an admin set.
+// change-password page while the password is a temporary one an admin set. The login pages are
+// standalone documents (docs/ui.md#login-pages), so these redirects leave the single-page app (a full
+// page load); a click on Log in or Register opens them in a popup instead (shell.ts, loginpopup.ts).
 import { api } from "./api.js";
 import { AVATAR_CHANGED, avatarElement } from "./avatar.js";
-import { h } from "./dom.js";
-import { mergeableGuest, mergedText, mergeGuest, mergeQuestion } from "./guestmerge.js";
+import { LOGIN_PAGE, PASSWORD_PAGE, REGISTER_PAGE, withNext } from "./loginflow.js";
 import { navigate, pageSignal, rememberPlaying, showStoppedNote } from "./nav.js";
 
 /** `GET /api/me` for a logged-in user. */
@@ -43,10 +44,7 @@ export interface MeAnonymous {
 
 export type Me = MeUser | MeGuest | MeAnonymous;
 
-export const LOGIN_PAGE = "/login";
-export const REGISTER_PAGE = "/register";
-export const PASSWORD_PAGE = "/password";
-export const SETUP_PAGE = "/setup";
+export { LOGIN_PAGE, PASSWORD_PAGE, REGISTER_PAGE, SETUP_PAGE, withNext } from "./loginflow.js";
 export const ACCOUNT_PAGE = "/account/";
 export const ADMIN_PAGE = "/admin/";
 export const ENCODES_PAGE = "/encodes/";
@@ -71,23 +69,6 @@ export function canInvite(me: Me): boolean {
 /** This page's path, query and hash: where to come back to after logging in. */
 export function here(): string {
   return location.pathname + location.search + location.hash;
-}
-
-/**
- * The `next` query parameter, if it is a path on this site (`/…`, not `//…` or `/\…`, which
- * browsers treat as another host), otherwise `fallback`.
- */
-export function nextPath(fallback = "/"): string {
-  const next = new URLSearchParams(location.search).get("next");
-  if (next === null || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) {
-    return fallback;
-  }
-  return next;
-}
-
-/** `page?next=<path>`. */
-export function withNext(page: string, next: string): string {
-  return next === "/" ? page : page + "?next=" + encodeURIComponent(next);
 }
 
 /**
@@ -262,52 +243,4 @@ export function onSubmit(form: HTMLFormElement, errorEl: HTMLElement, action: ()
       buttons.forEach((b) => { b.disabled = false; });
     });
   });
-}
-
-/**
- * After logging in or registering: if this browser was a guest, asks in place (a small dialog over
- * the page, which keeps playing: docs/ui.md#single-page-app) whether to move that guest's songs and
- * votes to the account, and does it. Never throws: the account page offers it again.
- */
-export async function offerGuestMerge(): Promise<void> {
-  try {
-    const guest = await mergeableGuest();
-    if (guest === undefined) return;
-    await new Promise<void>((resolve) => {
-      const text = h("p", { text: mergeQuestion(guest) });
-      const error = h("p", { class: "error", role: "alert" });
-      const yes = h("button", { type: "button", text: "Move them" });
-      const no = h("button", { type: "button", text: "Not now" });
-      const row = h("div", { class: "row" }, yes, no);
-      const overlay = h("div", { class: "classify-prompt merge-prompt" },
-        h("div", { class: "form", role: "dialog", "aria-modal": "true", "aria-label": "Your guest's songs and votes" },
-          text, row, error));
-      const close = (): void => {
-        overlay.remove();
-        resolve();
-      };
-      no.addEventListener("click", close);
-      overlay.addEventListener("keydown", (ev) => { if (ev.key === "Escape") close(); });
-      yes.addEventListener("click", () => {
-        yes.disabled = true;
-        no.disabled = true;
-        error.textContent = "";
-        mergeGuest().then((result) => {
-          text.textContent = mergedText(result);
-          const ok = h("button", { type: "button", text: "OK" });
-          ok.addEventListener("click", close);
-          row.replaceChildren(ok);
-          ok.focus();
-        }, (e: unknown) => {
-          error.textContent = message(e) + " You can do it later from your account page.";
-          yes.disabled = false;
-          no.disabled = false;
-        });
-      });
-      document.body.append(overlay);
-      yes.focus();
-    });
-  } catch {
-    // offered again on the account page
-  }
 }

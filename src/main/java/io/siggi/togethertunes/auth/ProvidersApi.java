@@ -24,7 +24,7 @@ import java.util.Set;
  *       one login button each, oldest first. {@code startUrl} is {@code /auth/oidc/{slug}/start}
  *       (add {@code ?intent=link} to link the provider to the logged-in account). The messages
  *       are the admin's plain-text {@code auth.loginMessage} / {@code auth.registerMessage}
- *       ({@code ""} = none), for the login and register views.</li>
+ *       ({@code ""} = none), for the login and register pages.</li>
  *   <li>{@code GET /api/admin/providers} → {@code {"items": [provider]}} (every provider, oldest
  *       first; not paginated, there are few).</li>
  *   <li>{@code POST /api/admin/providers} {@code {"slug", "displayName", "kind"?, "issuer"?,

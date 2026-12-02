@@ -15,17 +15,24 @@
 //   (frame.ts: sidebars, right panel, player bar) follows that room meanwhile, and a link back shows
 //   the room view again. Another room's link switches rooms in place (the old room view goes, the new
 //   one joins); Leave (in the right panel) takes the room view away in place;
-// - logging in doesn't reload either: the login, register, password and setup views are shown in
-//   place like any other, and after a login nav.ts `identityChanged()` reaches #identityChanged
-//   (the frame and the room's socket re-identify); logging out reloads the document (session.ts);
+// - logging in doesn't reload either: the login pages are standalone documents (docs/ui.md#login-pages),
+//   and a plain click on a link to /login or /register opens them in a popup window (loginpopup.ts;
+//   blocked: the page loads in this window). When the popup reports a finished login, nav.ts
+//   `identityChanged()` reaches #identityChanged (the frame and the room's socket re-identify) and the
+//   view is shown again for the new identity, in place; logging out reloads the document (session.ts);
 // - alone and switching rooms (docs/ui.md#alone-and-in-rooms, rules in alone.ts): a signed-in user
 //   is always in a room or alone, so whenever no room view is open the shell starts the play
 //   session's room (the room they are in, otherwise their alone room) as a background room view
 //   (hidden from the start, with its own signal and path, nav.ts `viewStart`). Leave asks fork or
 //   restore and then plays the alone room; a room deleted while the user is in it asks the same.
-import { decide, historyDepth, pageKey, routeOf, VIEWS, type ClickInfo, type Decision, type ViewRoute } from "./router.js";
-import { navigate, registerViewStart, rememberPlaying, setIdentityHook, setNavigator, setRoomHost, startPageSignal,
-  type RoomHandle, type ShellRoom } from "./nav.js";
+import {
+  decide, historyDepth, pageKey, plainClick, routeOf, VIEWS, type ClickInfo, type Decision, type ViewRoute,
+} from "./router.js";
+import { loginLinkTarget } from "./loginflow.js";
+import { listenForLogins, openLoginPopup } from "./loginpopup.js";
+import {
+  identityChanged, navigate, registerViewStart, rememberPlaying, setIdentityHook, setNavigator, setRoomHost,
+  startPageSignal, type RoomHandle, type ShellRoom } from "./nav.js";
 import {
   canBeAlone, leaveKind, leaveOffer, needsLeaveChoice, roomPath, sessionRoom, type LeaveChoice, type LeaveOffer,
   type PlaySession,
@@ -97,10 +104,20 @@ export class Shell {
     setNavigator((href, replace) => this.#navigate(href, replace));
     setRoomHost((room) => this.#attach(room));
     setIdentityHook(() => this.#identityChanged());
+    listenForLogins(() => { void this.#loggedIn(); });
   }
 
   /**
-   * Who is using the page changed (a login in a view or a popup, nav.ts `identityChanged`): no reload
+   * A login popup (loginpopup.ts) reported a finished login: re-identify without a reload, then show
+   * the view again for the new identity (in place; the room view isn't started over).
+   */
+  async #loggedIn(): Promise<void> {
+    await identityChanged();
+    this.#go(location.href, true);
+  }
+
+  /**
+   * Who is using the page changed (a login in the login popup, nav.ts `identityChanged`): no reload
    * (docs/ui.md#single-page-app). The frame draws the new identity, and the room playing here
    * reconnects its socket as it (playback goes on); only the previous user's alone room stops, as it
    * isn't the new user's, and their own play session's room starts instead.
@@ -359,7 +376,15 @@ export class Shell {
     if (!(t instanceof Element)) return;
     const a = t.closest("a");
     if (!(a instanceof HTMLAnchorElement) || !a.hasAttribute("href")) return;
-    const d = this.#decide(a.href, this.#clickInfo(ev, a));
+    const click = this.#clickInfo(ev, a);
+    const login = loginLinkTarget(a.href, location.origin, location.pathname + location.search + location.hash);
+    if (login !== undefined && plainClick(click)) {
+      // Log in / Register: the login page in a popup, opened right here in the click (loginpopup.ts).
+      ev.preventDefault();
+      openLoginPopup(login);
+      return;
+    }
+    const d = this.#decide(a.href, click);
     if (d === "browser" || d === "hash") return;
     ev.preventDefault();
     this.#go(a.href, false);

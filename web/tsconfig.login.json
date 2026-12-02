@@ -1,0 +1,38 @@
+{
+  // The login flow's own TypeScript project (docs/apps.md#when-the-app-ships): the standalone login
+  // pages (/login, /register, /password, /setup, /authorize, /link and the OIDC popup end page) from
+  // web/src/auth/ plus the small shared modules they import (api, providers, applogin, guestmerge,
+  // linkify, avatar). Built by `npm run build` right after the single-page app's project, into its
+  // own directory (/js/login/), so the shared modules are compiled again here with this project's
+  // target: a later raise of the SPA's target (web/tsconfig.json) can't reach the login pages.
+  //
+  // Browser baseline: iOS 15 / Safari 15.0, permanently (the apps log in through the system browser).
+  // Deliberately standalone (it extends nothing): keep these options as they are when the SPA's change.
+  // WebBuildTest checks the compiled output under /js/login/ against the Safari 15.0 baseline and
+  // that it holds no single-page-app module.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "lib": ["ES2021", "DOM", "DOM.Iterable"],
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "forceConsistentCasingInFileNames": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+
+    "rootDir": "src",
+    // /js/login/auth/<page>.js and /js/login/<shared>.js.
+    "outDir": "../target/classes/web/js/login",
+    "sourceMap": true,
+    "inlineSources": true,
+    "noEmitOnError": true
+  },
+  "include": ["src/auth/**/*.ts"]
+}
