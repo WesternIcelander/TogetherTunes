@@ -293,6 +293,15 @@ Added 2026-11-29 (Siggi: "Accounts should be able to be deleted."; the rules are
 - **Everywhere else:** a deleted account shows as **"Deleted user"** (in italics, muted: `.actor-deleted` from `actorLabel`), with the grey deleted-user circle and no link. Its open pages are logged out at once (the room socket's `kicked` `session_ended` makes the page start over at the front page; it does that for a revoked session or a disabled account too).
 - The texts, the modal checks and the request body are in the DOM-free `accountdelete.ts` (`accountdelete.test.mjs`, `AccountDeleteJsTest`); `promptModal` gained `password`, `danger` and an async `action` whose error keeps the modal open.
 
+## Adding links from other apps
+
+Added 2026-12-03 (Siggi; the rules are in [auth.md](auth.md#import-tokens)). No drawing; it follows the existing design.
+
+- **Settings → Account** has an **Add links from other apps** section (before Delete account): one paragraph ("Make a token for an automation on your phone (or any other app) that sends links to your library. …": a sent link goes into the library as it is, without asking what kind of video it is, at the top when sorted by date added, its type set later; the token can only add links, is shown once, lasts until revoked, and goes with "log out everywhere else" or a password change), a **Name** field with **Make token**, and a table of the tokens (Name, Made, Last used ("Never" until used), **Revoke**). **Make token** shows the new token once in a panel: the secret in a hidden field with Reveal and Copy, the **server address** (`publicBaseUrl` from `/api/server-info`, else the page's origin) with Copy, and one line saying where the automation sends links (`POST <server>/api/imports/youtube`, JSON `{"url": "…"}`, `Authorization: Bearer` and the token; the answer has the title). With 20 tokens Make token is off.
+- **Generic wording only**: no product names (no "Shortcut", "iOS", "iPhone"); the step-by-step setup for a particular phone is in the [user guide](user-guide.md#adding-links-from-the-phones-share-menu).
+- Logic in the DOM-free `importtokens.ts` (`importTokenBody`, `lastUsedText`, `canCreate`, `serverAddress`, `importUrl`; `importtokens.test.mjs`); account.ts draws it.
+- A link added this way is `uncategorized` until someone classifies it: it shows in the library (newest first when sorted by date added) and in **Uncategorized videos**, where the usual classify controls set its type.
+
 ## App login consent
 
 Added 2026-11-29 for the apps ([auth.md](auth.md#app-login), [apps.md](apps.md)). No drawing; it follows the existing design (the login page's form style).

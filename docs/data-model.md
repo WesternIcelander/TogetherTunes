@@ -46,9 +46,11 @@ invites(id PK, code_hash UNIQUE,             -- auth.md#invites: single-use regi
       used_by_user_id FK NULL, used_at NULL,   -- set by the registration that used it (same transaction as the account)
       revoked_at NULL)                         -- pending = not used, not revoked, not expired
 
-sessions(id PK, user_id FK, token_hash UNIQUE, kind TEXT,              -- 'cookie' | 'bearer'
+sessions(id PK, user_id FK, token_hash UNIQUE, kind TEXT,              -- 'cookie' | 'bearer' | 'import'
       created_at, last_seen_at, expires_at, user_agent, ip,
       label NULL, app_client_id NULL)          -- app login (0045): device name; the app's client id (NULL: no app login)
+      -- kind 'import' (2026-12-03, auth.md#import-tokens): an import token; label = its name,
+      -- expires_at = Long.MAX_VALUE (no expiry), last_seen_at = last use (0: never), ip and user_agent NULL
 
 oauth_codes(id PK, code_hash UNIQUE,        -- app login codes (auth.md#app-login, 0045): SHA-256 of the code only
       user_id FK ON DELETE CASCADE, client_id, -- bound to the user, the client ('togethertunes-app'),

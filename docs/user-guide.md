@@ -44,3 +44,22 @@ Both games play internet radio from a list in `live_streams.sii`:
 4. Start the game, open the radio (R by default), choose the station.
 
 What to expect: the station plays through item changes and pauses (a pause is silence, not a disconnect), and the game shows the station name. **Plain HTTP needed:** the games' audio library has no TLS. Given an `https://` URL it connects to port 80 over plain HTTP anyway, so the stream only plays if the server serves it there: the server admin sets `http.insecureBaseUrl` (e.g. `http://music.example.com`) and makes the reverse proxy forward port 80 to TogetherTunes as well as 443. The room page then shows a second URL under the MP3 URL, "For players that can't use HTTPS": put that `http://` URL in `live_streams.sii`. This works for private rooms too, but their URL then carries its token unencrypted: the room page warns once it has been used that way, and Rotate URL makes a new one. Community reports say 128 kb/s MP3 is the safe choice, so keep the server's MP3 bitrate at 128 for the games.
+
+## Adding links from the phone's share menu
+
+(2026-12-03.) The server can take links from any app's share menu through an automation that sends the link to it. TogetherTunes' own iOS app can't fetch from YouTube (App Store rules), so on an iPhone or iPad this is an **iOS Shortcut**. The link goes into your library **without asking what kind of video it is**: it shows at the top of your library sorted by date added (and under Uncategorized videos), and you set its type there later. The Settings page and the server never mention Shortcuts; these steps are only here.
+
+**Make a token.** In TogetherTunes go to **Settings → Account → Add links from other apps**, give the token a name (e.g. "My iPhone") and press **Make token**. Copy the **token** (shown only this once) and the **server address**. The token can only add links to your library; revoke it there when you no longer need it (logging out everywhere else or changing your password revokes it too).
+
+**Build the shortcut** (Shortcuts app, new shortcut):
+
+1. Open the shortcut's details (ⓘ) and turn on **Show in Share Sheet**; set **Share Sheet Types** to **URLs** only. The shortcut then starts with "Receive **URLs** from **Share Sheet**"; set "If there's no input" to **Stop and Respond**.
+2. Add **Text** with the server address, e.g. `https://music.example.com`, and rename the variable (or use **Ask for Input** while importing, see step 6) as *Server*.
+3. Add **Text** with the token as *Token*.
+4. Add **Get Contents of URL**: URL `Server` followed by `/api/imports/youtube` (type the path after the variable). Show more: **Method** `POST`; **Headers**: `Authorization` = `Bearer ` followed by the *Token* variable (one space after Bearer); **Request Body** `JSON` with one field, key `url`, type Text, value **Shortcut Input**.
+5. Add **Get Dictionary Value** for key `title` from Contents of URL, then **Show Notification** "Added: *Dictionary Value*" (if the answer has no title, e.g. an error, show the generic "Added" or the answer's `error.message` instead: add an **If** on *Dictionary Value* "has any value").
+6. **Sharing the shortcut with others** without your token in it: in the shortcut's details use **Setup → Import Questions** and add one question for the server address Text ("What is your TogetherTunes server's address?") and one for the token Text ("Paste the token from Settings → Account → Add links from other apps"). Whoever adds the shared shortcut is asked both, so the shared copy carries no secret. Share it with **Share → Copy iCloud Link**.
+
+**Use it.** In YouTube (or a browser, or a music app whose links the server can resolve), tap **Share**, then the shortcut. The notification shows the title of what was added. Errors come back as the server's message (for example a link that isn't a video, a video that is too long, or the server being out of space).
+
+What the shortcut sends (for other automation tools): `POST <server>/api/imports/youtube` with `Authorization: Bearer <token>`, `Content-Type: application/json` and `{"url": "<link>"}`; the answer is `{"itemId", "cached", "status", "title"}`, or `{"error": {"code", "message"}}` with a 4xx/5xx status.
