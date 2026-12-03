@@ -605,6 +605,18 @@ public final class YoutubeImports {
         return new HttpError(503, "ytdlp_unavailable", "YouTube imports can't run: the YouTube service isn't set up on this server");
     }
 
+    /** The title of item {@code itemId}, or {@code null} if there is no such item. */
+    public String title(String itemId) throws SQLException {
+        return db.read(c -> {
+            try (PreparedStatement ps = c.prepareStatement("SELECT title FROM items WHERE id = ?")) {
+                ps.setString(1, itemId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next() ? rs.getString(1) : null;
+                }
+            }
+        });
+    }
+
     // ------------------------------------------------------------------ SQL
 
     private static Existing find(Connection c, String videoId) throws SQLException {

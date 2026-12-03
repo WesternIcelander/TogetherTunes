@@ -3,7 +3,9 @@
 //   Audio (applied at once to the room playing here), debug mode, the Appearance, the accent colour, the
 //   heart colours (colourpicker.ts) and the logo;
 // - Account: profile picture (avatarui.ts), profile, password, the guest merge, linked logins (`/api/me/identities`; linking goes
-//   through `/auth/oidc/{slug}/start?intent=link`, which comes back here with `?linked=` or `?error=`);
+//   through `/auth/oidc/{slug}/start?intent=link`, which comes back here with `?linked=` or `?error=`), and
+//   "Add links from other apps": import tokens (`/api/me/import-tokens`, importtokens.ts; the secret is
+//   shown once, next to the server's address);
 // - Sessions (`/api/me/sessions`) with revoke and "log out everywhere else", and API tokens
 //   (`POST /api/auth/token` for the signed-in user; the token is shown once). Sessions carry no IP
 //   address (docs/auth.md);
@@ -16,7 +18,9 @@ import { button, formatTime, h } from "./dom.js";
 import { canRevoke, DEFAULT_EXPIRY_HOURS, EXPIRY_OPTIONS, inviteBody, inviteStatusText, type CreatedInvite,
   type Invite } from "./invites.js";
 import { rememberPlaying, viewScope } from "./nav.js";
-import { copyField } from "./outputspanel.js";
+import { copyField, secretField } from "./outputspanel.js";
+import { canCreate, importTokenBody, importUrl, lastUsedText, serverAddress, type CreatedImportToken,
+  type ImportToken } from "./importtokens.js";
 import { DOUBLE_CLICK_OPTIONS, parseTheme, THEME_OPTIONS, WEB_AUDIO_OPTIONS, type Prefs } from "./prefs.js";
 import { prefs } from "./prefsclient.js";
 import { accentHex, heartHex, LOGO_OPTIONS, parseAccent, parseHeart, parseLogo, type AccentPref } from "./colour.js";
@@ -347,11 +351,74 @@ async function setUpPrefs(): Promise<void> {
 
 async function loadAccountTab(): Promise<void> {
   showGuestMerge().catch(() => undefined);
+  loadImportTokens().catch((e: unknown) => { element("import-token-error").textContent = message(e); });
   try {
     await loadIdentities();
   } catch (e) {
     element("identity-error").textContent = message(e);
   }
+}
+
+// ------------------------------------------------------------------ import tokens
+
+let importTokenCount = 0;
+
+function importTokenRow(t: ImportToken): HTMLTableRowElement {
+  const revoke = button("Revoke", async () => {
+    element("import-token-error").textContent = "";
+    await api("DELETE", "/api/me/import-tokens/" + encodeURIComponent(t.id));
+    await loadImportTokens();
+  }, (e: unknown) => { element("import-token-error").textContent = message(e); });
+  const actions = document.createElement("td");
+  actions.append(revoke);
+  const tr = document.createElement("tr");
+  tr.append(cell(t.name), cell(time(t.createdAt)), cell(lastUsedText(t, time)), actions);
+  return tr;
+}
+
+async function loadImportTokens(): Promise<void> {
+  const page = await api<{ items: ImportToken[] }>("GET", "/api/me/import-tokens");
+  if (VIEW.signal.aborted) return;
+  element<HTMLTableSectionElement>("import-token-rows").replaceChildren(...page.items.map(importTokenRow));
+  importTokenCount = page.items.length;
+  element("import-token-table").hidden = page.items.length === 0;
+  element("import-token-none").hidden = page.items.length > 0;
+  element<HTMLButtonElement>("import-token-create").disabled = !canCreate(page.items.length);
+}
+
+/** The server's address for automations: `publicBaseUrl` from `/api/server-info`, else this origin. */
+async function serverBase(): Promise<string> {
+  try {
+    const info = await api<{ publicBaseUrl?: string }>("GET", "/api/server-info");
+    return serverAddress(info.publicBaseUrl, location.origin);
+  } catch {
+    return serverAddress(undefined, location.origin);
+  }
+}
+
+function setUpImportTokens(): void {
+  const form = element<HTMLFormElement>("import-token-form");
+  onSubmit(form, element("import-token-error"), async () => {
+    const checked = importTokenBody(formValue(form, "name"));
+    if ("error" in checked) throw new Error(checked.error);
+    if (!canCreate(importTokenCount)) {
+      throw new Error("You have the most tokens allowed; revoke one first.");
+    }
+    const made = await api<CreatedImportToken>("POST", "/api/me/import-tokens", checked.body);
+    const server = await serverBase();
+    const box = element("import-token-new");
+    box.replaceChildren(
+      h("p", { class: "small", text: "Your new token \u201c" + made.name + "\u201d. Copy it now: it isn't shown again." }),
+      secretField(made.token, "Token"),
+      h("p", { class: "small", text: "Server address:" }),
+      copyField(server, "Server address"),
+      h("p", { class: "muted small", text: "The automation sends each link with POST to " + importUrl(server)
+        + " as JSON {\"url\": \"\u2026\"}, with the header Authorization: Bearer and the token. The answer has the "
+        + "title of what was added." }));
+    box.hidden = false;
+    form.reset();
+    await loadImportTokens();
+  });
 }
 
 // ------------------------------------------------------------------ API tokens
@@ -495,6 +562,7 @@ async function start(): Promise<void> {
   showProfile(me);
   setUpAvatarSection(element("avatar-section"), me, VIEW.signal);
   setUpDelete(me);
+  setUpImportTokens();
 
   const profile = element<HTMLFormElement>("profile-form");
   onSubmit(profile, element("profile-error"), async () => {

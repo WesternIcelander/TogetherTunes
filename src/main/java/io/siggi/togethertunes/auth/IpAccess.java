@@ -100,7 +100,7 @@ public final class IpAccess {
         return db.read(c -> {
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT id, kind, created_at, last_seen_at, expires_at, user_agent, ip FROM sessions"
-                            + " WHERE user_id = ? AND expires_at > ? ORDER BY id DESC")) {
+                            + " WHERE user_id = ? AND expires_at > ? AND kind <> 'import' ORDER BY id DESC")) {
                 ps.setString(1, userId);
                 ps.setLong(2, now);
                 List<SessionIp> out = new ArrayList<>();

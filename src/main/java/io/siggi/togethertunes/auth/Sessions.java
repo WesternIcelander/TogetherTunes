@@ -25,6 +25,16 @@ import java.util.Objects;
  * {@code Max-Age}). Expired rows are never resolved; they are deleted when their user next gets a
  * session, and by {@link #deleteExpired} at startup.
  *
+ * <p><b>Import tokens</b> ({@code docs/auth.md#import-tokens}) are rows of kind {@code import}:
+ * bearer tokens a user makes in Settings for an automation that sends links to their library,
+ * accepted only by {@code POST /api/imports/youtube} ({@link ActorResolver}). They have a name
+ * ({@code label}), no expiry ({@code expires_at} = {@link Long#MAX_VALUE}: no sliding, no lifetime)
+ * and no IP or user agent; {@code last_seen_at} is their last use (0: never used). They are not
+ * sessions to the user ({@link #list} and {@link #revoke} leave them out; {@link #importTokens},
+ * {@link #createImportToken} and {@link #revokeImportToken} handle them), but they go with the
+ * account's other sessions everywhere sessions are revoked: "log out everywhere else"
+ * ({@link #revokeOthers}), a password change, disabling and deleting the account.
+ *
  * <p>{@link SessionView}, what users see of their sessions, has no IP field: {@code sessions.ip}
  * is for {@code ip.view} holders only, through {@code IpAccess}.
  */
@@ -36,6 +46,12 @@ public final class Sessions {
     /** Default and largest page size of {@link #list}. */
     public static final int LIST_DEFAULT = 50;
     public static final int LIST_MAX = 200;
+    /** {@code sessions.kind} of an import token. */
+    public static final String KIND_IMPORT = "import";
+    /** Most import tokens a user may have. */
+    public static final int IMPORT_TOKENS_MAX = 20;
+    /** Longest import token name (characters). */
+    public static final int IMPORT_TOKEN_NAME_MAX = 100;
     /** Longest {@code user_agent} we store. */
     static final int USER_AGENT_MAX = 512;
 
@@ -59,6 +75,22 @@ public final class Sessions {
      */
     public record SessionView(String id, String kind, long createdAt, long lastSeenAt, long expiresAt,
                               String userAgent, String label, boolean app) {
+    }
+
+    /**
+     * An import token as its owner sees it: no token, no hash, no IP.
+     *
+     * @param lastUsedAt its last use, or {@code null} if never used
+     */
+    public record ImportTokenView(String id, String name, long createdAt, Long lastUsedAt) {
+    }
+
+    /** A new import token and its secret (shown once). */
+    public record CreatedImportToken(ImportTokenView view, String token) {
+        @Override
+        public String toString() {
+            return "CreatedImportToken[view=" + view + ", token=" + Tokens.redact(token) + "]";
+        }
     }
 
     /** One page of {@link #list}; {@code nextCursor} is {@code null} on the last page. */
@@ -154,6 +186,133 @@ public final class Sessions {
     }
 
     /**
+     * Records a use of the import token {@code sessionId} last used at {@code lastSeenAt}: sets
+     * {@code last_seen_at} to now unless that was less than {@link #TOUCH_INTERVAL_MS} ago. Never
+     * moves its expiry (it has none).
+     */
+    public void recordUse(String sessionId, long lastSeenAt) throws SQLException {
+        long now = EpochMs.now(clock);
+        if (now - lastSeenAt < TOUCH_INTERVAL_MS) {
+            return;
+        }
+        db.write(c -> {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE sessions SET last_seen_at = ? WHERE id = ? AND last_seen_at = ? AND kind = ?")) {
+                ps.setLong(1, now);
+                ps.setString(2, sessionId);
+                ps.setLong(3, lastSeenAt);
+                ps.setString(4, KIND_IMPORT);
+                return ps.executeUpdate();
+            }
+        });
+    }
+
+    /**
+     * Makes an import token named {@code name} for {@code userId}, audited as
+     * {@value #AUDIT_TOKEN_CREATED} (the name only, never the secret).
+     *
+     * @param ip the client IP, for the audit row only (the token row stores none)
+     * @throws io.siggi.togethertunes.http.HttpError {@code 400 invalid_name} (blank or longer than
+     *         {@value #IMPORT_TOKEN_NAME_MAX}), {@code 409 too_many_tokens} (already
+     *         {@value #IMPORT_TOKENS_MAX})
+     */
+    public CreatedImportToken createImportToken(String userId, String name, String ip) throws SQLException {
+        String clean = name == null ? "" : name.strip();
+        if (clean.isEmpty() || clean.codePointCount(0, clean.length()) > IMPORT_TOKEN_NAME_MAX
+                || clean.chars().anyMatch(Character::isISOControl)) {
+            throw new io.siggi.togethertunes.http.HttpError(400, "invalid_name",
+                    "Give the token a name of 1 to " + IMPORT_TOKEN_NAME_MAX + " characters");
+        }
+        String token = Tokens.newToken();
+        String id = UuidV7.newId();
+        long now = EpochMs.now(clock);
+        db.write(c -> {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT COUNT(*) FROM sessions WHERE user_id = ? AND kind = ?")) {
+                ps.setString(1, userId);
+                ps.setString(2, KIND_IMPORT);
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    if (rs.getInt(1) >= IMPORT_TOKENS_MAX) {
+                        throw new io.siggi.togethertunes.http.HttpError(409, "too_many_tokens",
+                                "You have " + IMPORT_TOKENS_MAX + " tokens already; revoke one first");
+                    }
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO sessions (id, user_id, token_hash, kind, created_at, last_seen_at, expires_at, label)"
+                            + " VALUES (?, ?, ?, ?, ?, 0, ?, ?)")) {
+                ps.setString(1, id);
+                ps.setString(2, userId);
+                ps.setString(3, Tokens.hash(token));
+                ps.setString(4, KIND_IMPORT);
+                ps.setLong(5, now);
+                ps.setLong(6, Long.MAX_VALUE);
+                ps.setString(7, clean);
+                ps.executeUpdate();
+            }
+            AuditLog.write(c, now, userId, null, ip, AUDIT_TOKEN_CREATED, id, java.util.Map.of("name", clean));
+            return null;
+        });
+        return new CreatedImportToken(new ImportTokenView(id, clean, now, null), token);
+    }
+
+    /** The user's import tokens, newest first (at most {@value #IMPORT_TOKENS_MAX}). */
+    public List<ImportTokenView> importTokens(String userId) throws SQLException {
+        return db.read(c -> {
+            try (PreparedStatement ps = c.prepareStatement("SELECT id, label, created_at, last_seen_at FROM sessions"
+                    + " WHERE user_id = ? AND kind = ? ORDER BY id DESC")) {
+                ps.setString(1, userId);
+                ps.setString(2, KIND_IMPORT);
+                List<ImportTokenView> out = new ArrayList<>();
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        long used = rs.getLong(4);
+                        out.add(new ImportTokenView(rs.getString(1), rs.getString(2), rs.getLong(3),
+                                used == 0 ? null : used));
+                    }
+                }
+                return List.copyOf(out);
+            }
+        });
+    }
+
+    /**
+     * Revokes the user's import token {@code id}, audited as {@value #AUDIT_TOKEN_REVOKED} (its name);
+     * false if the user has no such token.
+     */
+    public boolean revokeImportToken(String userId, String id, String ip) throws SQLException {
+        long now = EpochMs.now(clock);
+        return db.write(c -> {
+            String name;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT label FROM sessions WHERE id = ? AND user_id = ? AND kind = ?")) {
+                ps.setString(1, id);
+                ps.setString(2, userId);
+                ps.setString(3, KIND_IMPORT);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        return false;
+                    }
+                    name = rs.getString(1);
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM sessions WHERE id = ?")) {
+                ps.setString(1, id);
+                ps.executeUpdate();
+            }
+            AuditLog.write(c, now, userId, null, ip, AUDIT_TOKEN_REVOKED, id,
+                    java.util.Map.of("name", name == null ? "" : name));
+            return true;
+        });
+    }
+
+    /** {@code audit_log} action of a new import token. */
+    public static final String AUDIT_TOKEN_CREATED = "token.created";
+    /** {@code audit_log} action of a revoked import token. */
+    public static final String AUDIT_TOKEN_REVOKED = "token.revoked";
+
+    /**
      * The user's live sessions, newest first.
      *
      * @param cursor   {@code nextCursor} of the previous page, or {@code null} for the first
@@ -167,7 +326,8 @@ public final class Sessions {
         return db.read(c -> {
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT id, kind, created_at, last_seen_at, expires_at, user_agent, label, app_client_id FROM sessions"
-                            + " WHERE user_id = ? AND expires_at > ?" + (cursor == null ? "" : " AND id < ?")
+                            + " WHERE user_id = ? AND expires_at > ? AND kind <> 'import'"
+                            + (cursor == null ? "" : " AND id < ?")
                             + " ORDER BY id DESC LIMIT ?")) {
                 int i = 1;
                 ps.setString(i++, userId);
@@ -195,7 +355,8 @@ public final class Sessions {
     /** Deletes the user's session with this id; false if the user has no such session. */
     public boolean revoke(String userId, String sessionId) throws SQLException {
         return db.write(c -> {
-            try (PreparedStatement ps = c.prepareStatement("DELETE FROM sessions WHERE id = ? AND user_id = ?")) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "DELETE FROM sessions WHERE id = ? AND user_id = ? AND kind <> 'import'")) {
                 ps.setString(1, sessionId);
                 ps.setString(2, userId);
                 return ps.executeUpdate() > 0;

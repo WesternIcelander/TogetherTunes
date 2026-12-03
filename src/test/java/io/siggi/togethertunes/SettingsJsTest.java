@@ -84,9 +84,15 @@ class SettingsJsTest {
     }
 
     @Test
+    void importTokensUnitTestsPass() throws Exception {
+        NodeTests.run("importtokens.test.mjs", Map.of("IMPORT_TOKENS_JS", "web/js/importtokens.js"));
+    }
+
+    @Test
     void theRulesArePureLogic() throws Exception {
         assertPure("web/js/prefs.js");
         assertPure("web/js/invites.js");
+        assertPure("web/js/importtokens.js");
         assertPure("web/js/theme.js");
         assertPure("web/js/colour.js");
     }

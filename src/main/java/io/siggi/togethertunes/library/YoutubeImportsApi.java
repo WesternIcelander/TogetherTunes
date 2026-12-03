@@ -28,6 +28,14 @@ import java.util.Objects;
  * {@code 401} here: their YouTube links are requests inside a room, made with the room's
  * {@code queue.add} (M3), which checks {@link AddMediaPolicy#requireYoutube} with the room.
  *
+ * <p><b>Classify later</b> ({@code classifyLater: true}): an {@code uncategorized} video goes into the
+ * library as it is (as {@code mediaType: "uncategorized"} would), instead of {@code 409
+ * needs_classification}; it shows at the top of the library sorted by date added, to classify
+ * later. An <b>import token</b> ({@code docs/auth.md#import-tokens}, {@link Actor.Via#IMPORT})
+ * always works this way and always adds to the library ({@code addToLibrary: false} is
+ * {@code 400 invalid_add_to_library}). The answer carries the item's {@code title}, for a
+ * notification on the sending device.
+ *
  * <p><b>Add from link</b> ({@code playlistId}, users only): the import goes into the caller's
  * library and then into that playlist of theirs, before {@code beforeEntryId} or at the end, as
  * {@code POST /api/playlists/{id}/entries} would add it ({@link Playlists#add}); {@code entry} is
@@ -55,7 +63,7 @@ public final class YoutubeImportsApi {
 
     record ImportRequest(String url, Boolean presentAsAudio, Boolean addToLibrary,
                          com.google.gson.JsonElement mediaType, com.google.gson.JsonElement show,
-                         String playlistId, String beforeEntryId) {
+                         String playlistId, String beforeEntryId, Boolean classifyLater) {
     }
 
     /** Without playlists: {@code playlistId} is refused ({@code 400 unknown_field}). */
@@ -82,6 +90,13 @@ public final class YoutubeImportsApi {
         }
         Classify.Classification classification = Classify.of(body.mediaType(), body.show());
         Actor actor = ActorResolver.actor(request);
+        boolean importToken = actor instanceof Actor.User u && u.via() == Actor.Via.IMPORT;
+        if (importToken && Boolean.FALSE.equals(body.addToLibrary())) {
+            throw new HttpError(400, "invalid_add_to_library", "A link sent with this token always goes to your library");
+        }
+        if (classification == null && (importToken || Boolean.TRUE.equals(body.classifyLater()))) {
+            classification = Classify.Classification.LEAVE;
+        }
         Actor.User playlistOwner = playlistTarget(actor, body);
         if (!wantsStages(request.header("Accept"))) {
             response.json(run(actor, body, classification, playlistOwner, YoutubeLookupStage.Listener.NONE));
@@ -169,6 +184,7 @@ public final class YoutubeImportsApi {
         out.put("itemId", done.itemId());
         out.put("cached", done.cached());
         out.put("status", done.status());
+        out.put("title", imports.title(done.itemId()));
         if (playlistOwner != null) {
             Playlists.Added added = playlists.add(playlistOwner, body.playlistId(), done.itemId(),
                     body.beforeEntryId(), classification, () -> policy.requireYoutube(playlistOwner, null));

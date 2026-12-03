@@ -224,6 +224,12 @@ class PermissionMatrixTest {
             row("DELETE /api/me/sessions", c -> Call.delete("/api/me/sessions"), 401, 401, 200, 200),
             row("DELETE /api/me/sessions/{id}", c -> Call.delete("/api/me/sessions/" + c.spareSessionId()),
                     401, 401, 204, 204),
+            // Import tokens (docs/auth.md#import-tokens): users only.
+            row("GET /api/me/import-tokens", c -> Call.get("/api/me/import-tokens"), 401, 401, 200, 200),
+            row("POST /api/me/import-tokens", c -> Call.post("/api/me/import-tokens", "{\"name\":\"Phone\"}"),
+                    401, 401, 201, 201),
+            row("DELETE /api/me/import-tokens/{id}", c -> Call.delete("/api/me/import-tokens/" + c.spareImportTokenId()),
+                    401, 401, 204, 204),
             // Preferences (UserSettingsApi): users only.
             row("GET /api/me/settings", c -> Call.get("/api/me/settings"), 401, 401, 200, 200),
             row("PATCH /api/me/settings", c -> Call.patch("/api/me/settings", "{\"doubleClickAlone\":\"queue\"}"),
@@ -702,6 +708,39 @@ class PermissionMatrixTest {
     }
 
     /**
+     * An import token (docs/auth.md#import-tokens) is never a session: on every route but
+     * {@code POST /api/imports/youtube} it is refused with {@code 403 token_not_allowed}, or (a route
+     * that never asks who the caller is) the route answers as it does for anonymous callers.
+     */
+    @Test
+    void importTokensWorkOnlyForImports() throws Exception {
+        Cell owner = newCell(Who.USER);
+        String token = json(owner.perform(Call.post("/api/me/import-tokens", "{\"name\":\"Phone\"}")).body())
+                .get("token").getAsString();
+        List<String> wrong = new ArrayList<>();
+        for (Row row : MATRIX) {
+            Cell cell = newCell(Who.USER);
+            Call call = row.call().apply(cell);
+            if (call.websocket()) {
+                continue; // the upgrade resolves through the same hook; SessionsContract covers resolve()
+            }
+            Cell bearer = new Cell(Who.ANONYMOUS, ++counter);
+            Result got = bearer.perform(call.withHeader("Authorization", "Bearer " + token));
+            if (row.route().equals("POST /api/imports/youtube")) {
+                if (got.status() == 401 || got.status() == 403) {
+                    wrong.add(row.route() + ": the import route refused the token: " + got.body());
+                }
+                continue;
+            }
+            boolean refused = got.status() == 403 && "token_not_allowed".equals(got.errorCode());
+            if (!refused && got.status() != row.anonymous()) {
+                wrong.add(row.route() + ": got " + got.status() + " " + got.body());
+            }
+        }
+        assertEquals(List.of(), wrong);
+    }
+
+    /**
      * {@code PUT /api/items/{id}/cover} with an image body (Replace artwork, not the lookup's JSON the
      * matrix row sends): the same edit right, never guests; a body that isn't an image is 400.
      */
@@ -812,6 +851,19 @@ class PermissionMatrixTest {
                     }
                 }
                 throw new AssertionError("no spare session");
+            } catch (IOException | InterruptedException e) {
+                throw new RuntimeException(e);
+            }
+        }
+
+        /** An import token of the caller (for a user or admin), or a random id otherwise. */
+        String spareImportTokenId() {
+            try {
+                if (cookie == null || !cookie.startsWith("sid=")) {
+                    return "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+                }
+                Result made = perform(Call.post("/api/me/import-tokens", "{\"name\":\"Spare\"}"));
+                return json(made.body()).get("id").getAsString();
             } catch (IOException | InterruptedException e) {
                 throw new RuntimeException(e);
             }

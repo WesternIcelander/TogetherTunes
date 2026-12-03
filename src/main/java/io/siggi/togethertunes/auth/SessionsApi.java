@@ -29,7 +29,19 @@ import java.util.Objects;
  *       {@value #AUDIT_REVOKE}.</li>
  *   <li>{@code DELETE /api/me/sessions} → {@code 200 {"revoked": n}}: revokes every session
  *       except the current one ("log out everywhere else"). Audited as
- *       {@value #AUDIT_REVOKE_OTHERS}.</li>
+ *       {@value #AUDIT_REVOKE_OTHERS}. Import tokens go too.</li>
+ * </ul>
+ *
+ * <p>Import tokens ({@code docs/auth.md#import-tokens}; kept in {@link Sessions}, but never listed
+ * or revoked as sessions):
+ * <ul>
+ *   <li>{@code GET /api/me/import-tokens} → {@code {"items": [{"id", "name", "createdAt",
+ *       "lastUsedAt"?}]}}, newest first. No secret, no IP.</li>
+ *   <li>{@code POST /api/me/import-tokens {name}} → {@code 201 {"id", "name", "createdAt", "token"}}:
+ *       the secret is in this answer only. {@code 400 invalid_name}, {@code 409 too_many_tokens}
+ *       (at most {@value Sessions#IMPORT_TOKENS_MAX}). Audited as {@code token.created}.</li>
+ *   <li>{@code DELETE /api/me/import-tokens/{id}} → {@code 204}; {@code 404 not_found}. Audited as
+ *       {@code token.revoked}.</li>
  * </ul>
  */
 public final class SessionsApi {
@@ -56,6 +68,51 @@ public final class SessionsApi {
         router.get("/api/me/sessions", this::list);
         router.delete("/api/me/sessions", this::revokeOthers);
         router.delete("/api/me/sessions/{id}", this::revoke);
+        router.get("/api/me/import-tokens", this::listImportTokens);
+        router.post("/api/me/import-tokens", this::createImportToken);
+        router.delete("/api/me/import-tokens/{id}", this::revokeImportToken);
+    }
+
+    record CreateImportToken(String name) {
+    }
+
+    private static Map<String, Object> importToken(Sessions.ImportTokenView t) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", t.id());
+        item.put("name", t.name());
+        item.put("createdAt", t.createdAt());
+        item.put("lastUsedAt", t.lastUsedAt());
+        return item;
+    }
+
+    private void listImportTokens(Request request, Response response) throws Exception {
+        Actor.User user = user(request);
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Sessions.ImportTokenView t : sessions.importTokens(user.userId())) {
+            items.add(importToken(t));
+        }
+        response.header("Cache-Control", "no-store");
+        response.json(Map.of("items", items));
+    }
+
+    private void createImportToken(Request request, Response response) throws Exception {
+        Actor.User user = user(request);
+        CreateImportToken body = request.readJson(CreateImportToken.class);
+        Sessions.CreatedImportToken created = sessions.createImportToken(user.userId(),
+                body == null ? null : body.name(), request.clientIp());
+        Map<String, Object> out = importToken(created.view());
+        out.put("token", created.token());
+        response.header("Cache-Control", "no-store");
+        response.json(201, out);
+    }
+
+    private void revokeImportToken(Request request, Response response) throws Exception {
+        Actor.User user = user(request);
+        if (!sessions.revokeImportToken(user.userId(), request.pathParam("id"), request.clientIp())) {
+            throw new HttpError(404, "not_found", "No such token");
+        }
+        response.header("Cache-Control", "no-store");
+        response.empty(204);
     }
 
     private static Actor.User user(Request request) throws Exception {

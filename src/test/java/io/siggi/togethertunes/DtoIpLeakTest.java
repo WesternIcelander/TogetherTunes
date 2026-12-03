@@ -126,6 +126,8 @@ class DtoIpLeakTest {
             "io.siggi.togethertunes.auth.Invites$InviteView",
             "io.siggi.togethertunes.auth.Invites$Page",
             "io.siggi.togethertunes.auth.Sessions$Created",
+            "io.siggi.togethertunes.auth.Sessions$CreatedImportToken",
+            "io.siggi.togethertunes.auth.Sessions$ImportTokenView",
             "io.siggi.togethertunes.auth.Sessions$Page",
             "io.siggi.togethertunes.auth.Sessions$SessionView",
             "io.siggi.togethertunes.auth.Users$DeletedPage",
@@ -287,6 +289,7 @@ class DtoIpLeakTest {
             Map.entry("io.siggi.togethertunes.auth.Passwords$Parsed", "password hashing"),
             Map.entry("io.siggi.togethertunes.auth.AuthApi$RegisterRequest", "request body (inbound)"),
             Map.entry("io.siggi.togethertunes.auth.InvitesApi$CreateRequest", "request body (inbound)"),
+            Map.entry("io.siggi.togethertunes.auth.SessionsApi$CreateImportToken", "request body (inbound)"),
             Map.entry("io.siggi.togethertunes.auth.AuthApi$LoginRequest", "request body (inbound)"),
             Map.entry("io.siggi.togethertunes.auth.AuthApi$TokenRequest", "request body (inbound)"),
             Map.entry("io.siggi.togethertunes.auth.AuthApi$PasswordChangeRequest", "request body (inbound)"),
@@ -840,6 +843,7 @@ class DtoIpLeakTest {
         List<Object> produced = new ArrayList<>();
         // written with IPs, so the views below have IP-bearing rows behind them
         produced.add(sessions.create(aliceId, Actor.Via.BEARER, "dto-test", V6_SERVICE));
+        produced.add(sessions.createImportToken(aliceId, "dto-test phone", V6_SERVICE));
         produced.add(guests.create(GuestIdentity.IP, V6_SERVICE, null));
         produced.add(guests.create(GuestIdentity.COOKIE, V4_GUEST, null));
         accounts.audit(adminId, V6_SERVICE, "test.dto", aliceId, Map.of("note", "dto test"));
@@ -863,6 +867,7 @@ class DtoIpLeakTest {
         for (Users.UserView u : userPage.items()) {
             produced.add(users.get(u.id()));
             produced.add(sessions.list(u.id(), null, Sessions.LIST_MAX));
+            produced.addAll(sessions.importTokens(u.id()));
             produced.add(roles.userRoles(u.id()));
             produced.add(accounts.findEnabled(u.id()));
         }
@@ -1151,7 +1156,7 @@ class DtoIpLeakTest {
     /** GETs every GET route as {@code who} (whatever the status) and scans the answers. */
     private void sweep(Who who, Fixture f) throws Exception {
         List<String> paths = List.of("/", "/test/ws-echo.html", "/js/test/ws-echo.js", "/ws/echo", "/ws",
-                "/test/ws-echo/closes?tag=dto-leak", "/api/setup", "/api/me", "/api/me/sessions", "/api/me/identities",
+                "/test/ws-echo/closes?tag=dto-leak", "/api/setup", "/api/me", "/api/me/sessions", "/api/me/import-tokens", "/api/me/identities",
                 "/api/me/merge-guest", "/api/me/play-session", "/api/me/history", "/api/me/settings", "/api/invites",
                 "/api/admin/users", "/api/admin/users?q=ali", "/api/admin/users?deleted=true", "/api/admin/users/" + f.aliceId,
                 "/api/admin/users/" + f.aliceId + "/roles", "/avatars/" + f.aliceId + ".jpg", "/api/admin/roles", "/api/admin/roles/" + f.roleId,
@@ -1248,6 +1253,13 @@ class DtoIpLeakTest {
                 "/api/auth/token", "{\"username\":\"alice\",\"password\":\"alice-password-2\"}"))
                 .get("token").getAsString(), V6_ALICE, false);
         expect(200, aliceFirst.withCookie(aliceAgain.cookie()), "GET", "/api/me", null);
+
+        // an import token (docs/auth.md#import-tokens): made, used once, listed (no IP), one revoked
+        String importTokenId = json(expect(201, aliceAgain, "POST", "/api/me/import-tokens",
+                "{\"name\":\"Spare\"}")).get("id").getAsString();
+        json(expect(201, aliceAgain, "POST", "/api/me/import-tokens", "{\"name\":\"Alice's phone\"}"));
+        expect(200, aliceAgain, "GET", "/api/me/import-tokens", null);
+        expect(204, aliceAgain, "DELETE", "/api/me/import-tokens/" + importTokenId, null);
 
         // the app login (docs/auth.md#app-login): consent, then the token exchange (an app login session)
         String redirect = json(expect(200, aliceAgain, "POST", "/api/oauth/authorize", "{\"response_type\":\"code\","

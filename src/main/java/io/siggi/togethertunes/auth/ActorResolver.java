@@ -24,7 +24,11 @@ import java.util.Objects;
  *       enabled user gives that {@link Actor.User}; anything else is a {@code 401
  *       invalid_token} (a client that sends a token wants to be that user, so it must not
  *       silently become anonymous). Cookies are then ignored, so a bearer request is never
- *       cookie-authenticated. Other {@code Authorization} schemes are ignored.</li>
+ *       cookie-authenticated. Other {@code Authorization} schemes are ignored. An import token
+ *       ({@code docs/auth.md#import-tokens}, session kind {@code import}) gives its user only on
+ *       {@code POST} {@value #IMPORT_TOKEN_PATH}; everywhere else (every other route, the room
+ *       socket's upgrade and its {@code auth} message, which use {@link #resolve}) it is a
+ *       {@code 403 token_not_allowed}, never a session.</li>
  *   <li>The {@code sid} cookie: a live {@code cookie} session of an enabled user. An unknown,
  *       expired or revoked {@code sid}, or one of a disabled user, is ignored (stale cookies are
  *       normal), and resolution goes on.</li>
@@ -54,6 +58,8 @@ public final class ActorResolver {
     public static final String SESSION_COOKIE = "sid";
     /** The guest cookie. */
     public static final String GUEST_COOKIE = "gid";
+    /** The one route that accepts an import token ({@code POST}). */
+    public static final String IMPORT_TOKEN_PATH = "/api/imports/youtube";
 
     private final Database db;
     private final Settings settings;
@@ -128,10 +134,19 @@ public final class ActorResolver {
      * @throws HttpError 401 {@code invalid_token} for a bearer token that doesn't identify a user
      */
     public Actor resolve(Credentials credentials) throws SQLException {
-        return resolveFull(credentials).actor();
+        return resolveFull(credentials, false).actor();
     }
 
-    private Resolved resolveFull(Credentials credentials) throws SQLException {
+    /** Whether {@code request} may use an import token: {@code POST} {@value #IMPORT_TOKEN_PATH}. */
+    static boolean acceptsImportToken(Request request) {
+        return "POST".equals(request.method()) && IMPORT_TOKEN_PATH.equals(request.path());
+    }
+
+    /**
+     * @param importTokenAllowed whether an import token may identify the user (else it is a
+     *                           {@code 403 token_not_allowed})
+     */
+    private Resolved resolveFull(Credentials credentials, boolean importTokenAllowed) throws SQLException {
         long now = EpochMs.now(clock);
         if (credentials.bearer() != null) {
             SessionUser found = Tokens.isWellFormed(credentials.bearer())
@@ -139,6 +154,9 @@ public final class ActorResolver {
             Actor.User user = found == null ? null : found.user();
             if (user == null) {
                 throw new HttpError(401, "invalid_token", "The bearer token is invalid or expired");
+            }
+            if (user.via() == Actor.Via.IMPORT && !importTokenAllowed) {
+                throw new HttpError(403, "token_not_allowed", "This token can only add links");
             }
             return new Resolved(user, null);
         }
@@ -189,20 +207,33 @@ public final class ActorResolver {
         String hash = Tokens.hash(token);
         record Row(Actor.User user, long lastSeenAt) {
         }
+        // A bearer header may also carry an import token (kind 'import'); the caller decides
+        // whether this request may use one.
+        boolean bearer = via == Actor.Via.BEARER;
         Row row = db.read(c -> {
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT s.id, s.user_id, s.last_seen_at FROM sessions s JOIN users u ON u.id = s.user_id"
-                            + " WHERE s.token_hash = ? AND s.kind = ? AND s.expires_at > ? AND u.disabled = 0")) {
+                    "SELECT s.id, s.user_id, s.last_seen_at, s.kind FROM sessions s JOIN users u ON u.id = s.user_id"
+                            + " WHERE s.token_hash = ? AND s.kind IN (?, ?) AND s.expires_at > ? AND u.disabled = 0")) {
                 ps.setString(1, hash);
                 ps.setString(2, via.kind());
-                ps.setLong(3, now);
+                ps.setString(3, bearer ? Actor.Via.IMPORT.kind() : via.kind());
+                ps.setLong(4, now);
                 try (ResultSet rs = ps.executeQuery()) {
-                    return rs.next() ? new Row(new Actor.User(rs.getString(2), rs.getString(1), via), rs.getLong(3)) : null;
+                    if (!rs.next()) {
+                        return null;
+                    }
+                    Actor.Via found = Actor.Via.IMPORT.kind().equals(rs.getString(4)) ? Actor.Via.IMPORT : via;
+                    return new Row(new Actor.User(rs.getString(2), rs.getString(1), found), rs.getLong(3));
                 }
             }
         });
         if (row == null) {
             return null;
+        }
+        if (row.user().via() == Actor.Via.IMPORT) {
+            // No sliding expiry: an import token lasts until revoked; only its last use is kept.
+            sessions.recordUse(row.user().sessionId(), row.lastSeenAt());
+            return new SessionUser(row.user(), false);
         }
         boolean slid = now - row.lastSeenAt() >= Sessions.TOUCH_INTERVAL_MS
                 && sessions.touch(row.user().sessionId(), row.lastSeenAt()) != 0;
@@ -237,7 +268,8 @@ public final class ActorResolver {
     /** The router-wide hook: makes {@link #actor(Request)} work for every request. */
     public Hook hook() {
         return (request, response, next) -> {
-            request.setAttribute(Lazy.class, new Lazy(this, Credentials.of(request), response));
+            request.setAttribute(Lazy.class, new Lazy(this, Credentials.of(request), response,
+                    acceptsImportToken(request)));
             next.handle(request, response);
         };
     }
@@ -276,13 +308,15 @@ public final class ActorResolver {
         private final ActorResolver resolver;
         private final Credentials credentials;
         private final Response response;
+        private final boolean importTokenAllowed;
         private Actor actor;
         private HttpError error;
 
-        Lazy(ActorResolver resolver, Credentials credentials, Response response) {
+        Lazy(ActorResolver resolver, Credentials credentials, Response response, boolean importTokenAllowed) {
             this.resolver = resolver;
             this.credentials = credentials;
             this.response = response;
+            this.importTokenAllowed = importTokenAllowed;
         }
 
         Actor get() throws SQLException {
@@ -291,7 +325,7 @@ public final class ActorResolver {
             }
             if (actor == null) {
                 try {
-                    Resolved resolved = resolver.resolveFull(credentials);
+                    Resolved resolved = resolver.resolveFull(credentials, importTokenAllowed);
                     actor = resolved.actor();
                     if (resolved.setCookie() != null && !response.committed()) {
                         response.setCookie(resolved.setCookie());

@@ -26,11 +26,20 @@ public sealed interface Actor permits Actor.User, Actor.Guest, Actor.Anonymous {
         /** The {@code sid} cookie (session kind {@code cookie}). */
         COOKIE,
         /** {@code Authorization: Bearer …} (session kind {@code bearer}). */
-        BEARER;
+        BEARER,
+        /**
+         * {@code Authorization: Bearer …} with an import token (session kind {@code import},
+         * {@code docs/auth.md#import-tokens}): accepted only by {@code POST /api/imports/youtube}.
+         */
+        IMPORT;
 
         /** The {@code sessions.kind} value. */
         public String kind() {
-            return this == COOKIE ? "cookie" : "bearer";
+            return switch (this) {
+                case COOKIE -> "cookie";
+                case BEARER -> "bearer";
+                case IMPORT -> "import";
+            };
         }
     }
 

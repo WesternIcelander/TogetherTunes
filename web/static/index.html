@@ -498,6 +498,28 @@
           <ul id="identity-link-list"></ul>
         </div>
 
+        <section id="import-tokens">
+          <h3>Add links from other apps</h3>
+          <p class="muted small">Make a token for an automation on your phone (or any other app) that sends links to
+            your library. A link it sends goes into your library as it is, without asking what kind of video it is: it
+            shows at the top of your library sorted by date added, and you can set its type later. The token can only
+            add links. It is shown once, lasts until you revoke it, and goes when you log out everywhere else or change
+            your password.</p>
+          <form id="import-token-form" class="row">
+            <label>Name
+              <input name="name" maxlength="100" placeholder="e.g. My phone" autocomplete="off">
+            </label>
+            <button id="import-token-create" type="submit">Make token</button>
+          </form>
+          <p id="import-token-error" class="error" role="alert"></p>
+          <div id="import-token-new" class="panel" hidden></div>
+          <p id="import-token-none" class="muted" hidden>No tokens yet.</p>
+          <table id="import-token-table" class="list import-tokens" hidden>
+            <thead><tr><th>Name</th><th>Made</th><th>Last used</th><th></th></tr></thead>
+            <tbody id="import-token-rows"></tbody>
+          </table>
+        </section>
+
         <h3>Delete account</h3>
         <p class="muted">Deletes your account, the rooms you own, your library and playlists. Media you added stays.</p>
         <p><button id="account-delete" type="button" class="danger">Delete account…</button></p>

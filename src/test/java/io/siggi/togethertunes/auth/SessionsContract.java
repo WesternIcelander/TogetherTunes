@@ -255,4 +255,102 @@ abstract class SessionsContract {
         assertEquals(1, sessions.deleteExpired());
         assertEquals(2, count());
     }
+
+    @Test
+    void importTokensAreNotSessionsAndOnlyAddLinks() throws SQLException {
+        String alice = fixtures.user("alice", false);
+        String bob = fixtures.user("bob", false);
+        Sessions.Created web0 = sessions.create(alice, Actor.Via.COOKIE, null, null);
+        Sessions.Created web = web0;
+        Sessions.CreatedImportToken made = sessions.createImportToken(alice, "  My phone  ", "192.0.2.9");
+        assertTrue(Tokens.isWellFormed(made.token()));
+        assertFalse(made.toString().contains(made.token()));
+        assertEquals("My phone", made.view().name());
+        assertNull(made.view().lastUsedAt());
+        // Stored hashed, no IP, no expiry.
+        List<Object> row = db.read(c -> {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT token_hash, kind, ip, expires_at FROM sessions WHERE id = ?")) {
+                ps.setString(1, made.view().id());
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    return java.util.Arrays.asList(rs.getString(1), rs.getString(2), rs.getString(3), rs.getLong(4));
+                }
+            }
+        });
+        assertEquals(java.util.Arrays.asList(Tokens.hash(made.token()), "import", null, Long.MAX_VALUE), row);
+
+        // Not a session: never listed or revoked as one, and refused everywhere resolve() is used.
+        assertEquals(List.of(web0.sessionId()),
+                sessions.list(alice, null, 50).items().stream().map(Sessions.SessionView::id).toList());
+        assertFalse(sessions.revoke(alice, made.view().id()));
+        HttpError refused = assertThrows(HttpError.class,
+                () -> resolver.resolve(new Credentials(made.token(), null, null, null)));
+        assertEquals(403, refused.status());
+        assertEquals("token_not_allowed", refused.code());
+        assertSameAnonymous(resolveCookie(made.token()));
+
+        // Listed for its owner only; no expiry even years later.
+        assertEquals(List.of(made.view().id()),
+                sessions.importTokens(alice).stream().map(Sessions.ImportTokenView::id).toList());
+        assertEquals(List.of(), sessions.importTokens(bob));
+        clock.advance(10 * 365 * DAY);
+        sessions.deleteExpired();
+        assertEquals(1, sessions.importTokens(alice).size());
+        assertEquals("token_not_allowed", assertThrows(HttpError.class,
+                () -> resolver.resolve(new Credentials(made.token(), null, null, null))).code());
+        web = sessions.create(alice, Actor.Via.COOKIE, null, null);
+
+        // Last use: recorded at most once a minute.
+        sessions.recordUse(made.view().id(), 0);
+        long used = clock.millis();
+        assertEquals(used, sessions.importTokens(alice).get(0).lastUsedAt());
+        clock.advance(1000);
+        sessions.recordUse(made.view().id(), used);
+        assertEquals(used, sessions.importTokens(alice).get(0).lastUsedAt());
+
+        // Names and the limit.
+        for (String bad : new String[] {null, "", "   ", "x".repeat(Sessions.IMPORT_TOKEN_NAME_MAX + 1), "a\nb"}) {
+            HttpError e = assertThrows(HttpError.class, () -> sessions.createImportToken(alice, bad, null));
+            assertEquals("invalid_name", e.code());
+        }
+        for (int i = 1; i < Sessions.IMPORT_TOKENS_MAX; i++) {
+            sessions.createImportToken(alice, "t" + i, null);
+        }
+        HttpError full = assertThrows(HttpError.class, () -> sessions.createImportToken(alice, "one more", null));
+        assertEquals(409, full.status());
+        assertEquals("too_many_tokens", full.code());
+        sessions.createImportToken(bob, "bob's", null);
+
+        // Revoke: only one's own, audited by name.
+        assertFalse(sessions.revokeImportToken(bob, made.view().id(), null));
+        assertFalse(sessions.revokeImportToken(alice, web0.sessionId(), null), "a session isn't an import token");
+        assertTrue(sessions.revokeImportToken(alice, made.view().id(), null));
+        assertFalse(sessions.revokeImportToken(alice, made.view().id(), null));
+        assertEquals(Sessions.IMPORT_TOKENS_MAX - 1, sessions.importTokens(alice).size());
+        long audited = db.read(c -> {
+            try (PreparedStatement ps = c.prepareStatement("SELECT COUNT(*) FROM audit_log WHERE action IN (?, ?)"
+                    + " AND details_json LIKE ?")) {
+                ps.setString(1, Sessions.AUDIT_TOKEN_CREATED);
+                ps.setString(2, Sessions.AUDIT_TOKEN_REVOKED);
+                ps.setString(3, "%My phone%");
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    return rs.getLong(1);
+                }
+            }
+        });
+        assertEquals(2, audited);
+
+        // "Log out everywhere else" takes them too.
+        sessions.revokeOthers(alice, web.sessionId());
+        assertEquals(List.of(), sessions.importTokens(alice));
+        assertEquals(1, sessions.importTokens(bob).size());
+        // Deleting the account (its tombstone) takes them as well.
+        db.write(c -> {
+            Users.tombstone(c, bob, NOW);
+            return null;
+        });
+        assertEquals(List.of(), sessions.importTokens(bob));
+    }
 }

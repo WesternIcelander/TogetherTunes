@@ -82,6 +82,8 @@ class YoutubeImportsApiTest {
         playlists = new Playlists(db, youtube, clock);
         new YoutubeImportsApi(youtube, TestUploads.policy(new Permissions(db, settings), settings), playlists)
                 .register(router);
+        Accounts accounts0 = new Accounts(db, new Passwords(new Passwords.Params(64, 1, 1)), clock);
+        new io.siggi.togethertunes.auth.SessionsApi(new Sessions(db, clock), accounts0, false).register(router);
         server = WebServer.start("127.0.0.1", 0, router, dir.toFile());
         Accounts accounts = new Accounts(db, new Passwords(new Passwords.Params(64, 1, 1)), clock);
         aliceId = accounts.createLocal("alice", null, "alice-password", false, null, "account.register").id();
@@ -377,5 +379,95 @@ class YoutubeImportsApiTest {
             assertTrue(limited.headers().firstValue("Retry-After").isPresent());
             assertFalse(limited.body().contains("\"k\""));
         }
+    }
+
+    private HttpRequest postWith(String bearer, String body) {
+        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/api/imports/youtube"))
+                .header("Authorization", "Bearer " + bearer).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+    }
+
+    private String mediaTypeOf(String itemId) throws Exception {
+        return string("SELECT media_type FROM items WHERE id = '" + itemId + "'");
+    }
+
+    /** {@code classifyLater: true}: an uncategorized video goes into the library as it is. */
+    @Test
+    void classifyLaterAddsAnUncategorizedVideoAsItIs() throws Exception {
+        HttpResponse<String> r = http.send(post("application/json", ",\"classifyLater\":true"),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, r.statusCode(), r.body());
+        JsonObject out = JsonParser.parseString(r.body()).getAsJsonObject();
+        String itemId = out.get("itemId").getAsString();
+        assertEquals("Me at the zoo", out.get("title").getAsString());
+        assertEquals("uncategorized", mediaTypeOf(itemId));
+        assertEquals(1, count("SELECT COUNT(*) FROM library_entries WHERE item_id = '" + itemId + "'"));
+        // a type given anyway wins (here: the item is in the library already, so nothing changes)
+        HttpResponse<String> again = http.send(post("application/json", ",\"classifyLater\":false"),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, again.statusCode(), again.body());
+    }
+
+    /**
+     * An import token (docs/auth.md#import-tokens) adds to the library without asking for a type;
+     * every other route refuses it; revoked, it is invalid.
+     */
+    @Test
+    void anImportTokenAddsLinksAndNothingElse() throws Exception {
+        HttpResponse<String> made = http.send(HttpRequest.newBuilder(
+                        URI.create("http://127.0.0.1:" + server.port() + "/api/me/import-tokens"))
+                .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"name\":\"Phone\"}")).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(201, made.statusCode(), made.body());
+        JsonObject m = JsonParser.parseString(made.body()).getAsJsonObject();
+        String importToken = m.get("token").getAsString();
+        String tokenId = m.get("id").getAsString();
+
+        HttpResponse<String> r = http.send(postWith(importToken, "{\"url\":\"https://youtu.be/" + ID + "\"}"),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, r.statusCode(), r.body());
+        JsonObject out = JsonParser.parseString(r.body()).getAsJsonObject();
+        String itemId = out.get("itemId").getAsString();
+        assertEquals("Me at the zoo", out.get("title").getAsString());
+        assertEquals("uncategorized", mediaTypeOf(itemId));
+        assertEquals(aliceId, string("SELECT user_id FROM library_entries WHERE item_id = '" + itemId + "'"));
+        // always into the library
+        HttpResponse<String> notLib = http.send(postWith(importToken,
+                "{\"url\":\"https://youtu.be/" + ID + "\",\"addToLibrary\":false}"), HttpResponse.BodyHandlers.ofString());
+        assertEquals(400, notLib.statusCode(), notLib.body());
+        assertEquals("invalid_add_to_library", code(notLib));
+        // the route's own errors stay
+        HttpResponse<String> badUrl = http.send(postWith(importToken, "{\"url\":\"https://example.com/x\"}"),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(400, badUrl.statusCode(), badUrl.body());
+
+        // refused on every other route, never a session
+        HttpResponse<String> other = http.send(HttpRequest.newBuilder(
+                        URI.create("http://127.0.0.1:" + server.port() + "/api/me/import-tokens"))
+                .header("Authorization", "Bearer " + importToken).GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(403, other.statusCode(), other.body());
+        assertEquals("token_not_allowed", code(other));
+
+        // listed with its last use, no secret
+        HttpResponse<String> list = http.send(HttpRequest.newBuilder(
+                        URI.create("http://127.0.0.1:" + server.port() + "/api/me/import-tokens"))
+                .header("Authorization", "Bearer " + token).GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, list.statusCode(), list.body());
+        assertFalse(list.body().contains(importToken));
+        JsonObject listed = JsonParser.parseString(list.body()).getAsJsonObject().getAsJsonArray("items").get(0)
+                .getAsJsonObject();
+        assertEquals("Phone", listed.get("name").getAsString());
+        assertEquals(clock.millis(), listed.get("lastUsedAt").getAsLong());
+
+        // revoked
+        HttpResponse<String> del = http.send(HttpRequest.newBuilder(
+                        URI.create("http://127.0.0.1:" + server.port() + "/api/me/import-tokens/" + tokenId))
+                .header("Authorization", "Bearer " + token).DELETE().build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(204, del.statusCode(), del.body());
+        HttpResponse<String> gone = http.send(postWith(importToken, "{\"url\":\"https://youtu.be/" + ID + "\"}"),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(401, gone.statusCode(), gone.body());
+        assertEquals("invalid_token", code(gone));
     }
 }
