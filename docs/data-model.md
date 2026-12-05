@@ -39,6 +39,12 @@ user_roles(user_id FK, role_id FK, PRIMARY KEY(user_id, role_id))
 
 user_settings(user_id PK FK, settings_json,    -- the user's preferences (ui.md#existing-features-in-the-new-ui): only the keys
       updated_at)                                -- they set ({doubleClickAlone?, webAudio?, debug?}); no row = defaults (api.md /api/me/settings)
+      -- also multiOutput (2026-12-05): "Play on several devices at once", set by the WebSocket's sound.multi, not a preference
+
+user_devices(user_id FK, device_id,            -- 0050 (2026-12-05, ui.md "Play on several devices"): the names users give their devices
+      name, updated_at, last_seen_at,          -- (PUT /api/me/devices/{deviceId}); device_id: the random id a browser profile / app
+      PRIMARY KEY(user_id, device_id))         -- install sends with join. Only named devices have a row (a reset deletes it);
+      -- last_seen_at moves at a join (at most once a day); rows unseen for 180 days are swept (retention chore). No IP, no user agent.
 
 invites(id PK, code_hash UNIQUE,             -- auth.md#invites: single-use registration codes; only the code's SHA-256
       created_by_user_id FK NULL, created_at,  -- creator (NULL: account gone); expires_at: 1 h to 30 d after creation
@@ -295,7 +301,7 @@ A deleted account ([auth.md](auth.md#deleting-an-account)) keeps its `users` row
 
 | Table / column | On account deletion |
 |---|---|
-| `password_credentials`, `user_identities`, `user_roles`, `sessions` (incl. API tokens and app logins), `oauth_codes`, `oauth_device_codes` (decided by them), `user_settings` | deleted |
+| `password_credentials`, `user_identities`, `user_roles`, `sessions` (incl. API tokens and app logins), `oauth_codes`, `oauth_device_codes` (decided by them), `user_settings`, `user_devices` | deleted |
 | `invites.created_by_user_id` | pending ones revoked (`revoked_at`); the rows stay, crediting "Deleted user" |
 | `invites.used_by_user_id` | kept |
 | `library_entries`, `playlists` (with Liked Songs) and their `playlist_entries` | deleted; their items get `last_referenced_at` = now (the retention clock starts) |
@@ -318,7 +324,7 @@ A deleted account ([auth.md](auth.md#deleting-an-account)) keeps its `users` row
 | `items.added_by_user_id`, `items.pinned_by_user_id`, `queue_entries.added_by_user_id`, `item_links.added_by`, `invites.created_by_user_id`, `invites.used_by_user_id`, `room_bans.created_by_user_id`, `library_imports.started_by_user_id` | set to the shared stand-in tombstone `00000000-0000-7000-8000-000000000000` (created on the first purge; not `NULL`: the `items` / `queue_entries` actor-pair CHECK forbids it, and changing it would mean rebuilding both tables on SQLite) |
 | `library_imports.user_id` (with its `library_import_tracks`), `uploads.user_id` | deleted |
 | `room_bans` against it (`subject` `u:<id>`, or `target_kind` `user` with its id) | deleted (normally gone with the delete) |
-| `password_credentials`, `user_identities`, `user_roles`, `sessions`, `user_settings`, `library_entries`, `playlists`, `room_autoplay_selections`, `alone_sessions`, `play_history`, `room_members`, `votes`, `skip_votes` | already gone with the delete; `ON DELETE CASCADE` |
+| `password_credentials`, `user_identities`, `user_roles`, `sessions`, `user_settings`, `user_devices`, `library_entries`, `playlists`, `room_autoplay_selections`, `alone_sessions`, `play_history`, `room_members`, `votes`, `skip_votes` | already gone with the delete; `ON DELETE CASCADE` |
 | `rooms.owner_id`, `rooms.alone_user_id` | none left (deleted with the account); a purge that finds one fails |
 | `audit_log` rows relating to it (`actor_user_id`, or the id in `target` or `details_json`) | deleted; one `user.purged` row (target: the id) is written |
 
