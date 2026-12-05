@@ -56,6 +56,26 @@ class IngestStepsTest {
     }
 
     @Test
+    void estimatedDurationsAreReadFromPackets() throws Exception {
+        // MP3 and ADTS have no reliable container duration (ffmpeg estimates it from the bitrate)
+        for (String format : new String[] {"mp3", "aac"}) {
+            MediaProbe p = MediaProbe.parse("""
+                    {"streams": [{"index": 0, "codec_type": "audio", "codec_name": "%s", "duration": "3.118783"}],
+                    "format": {"format_name": "%s", "duration": "3.118783"}}
+                    """.formatted(format.equals("aac") ? "aac" : "mp3", format));
+            assertTrue(p.lengthFromPackets(), format);
+            MediaProbe read = p.withAudioEnd(3_029_333);
+            assertEquals(3_029_333, read.durationUs(), format);
+            assertEquals(3_029_333, read.audioEndUs(), format);
+        }
+        MediaProbe m4a = MediaProbe.parse("""
+                {"streams": [{"index": 0, "codec_type": "audio", "codec_name": "aac", "duration": "3.000000"}],
+                "format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2", "duration": "3.000000"}}
+                """);
+        assertFalse(m4a.lengthFromPackets());
+    }
+
+    @Test
     void attachedPicturesAndStillImagesAreCoversNotVideo() throws Exception {
         MediaProbe p = MediaProbe.parse("""
                 {"streams": [

@@ -190,10 +190,12 @@ public record MediaProbe(String formatName, long startUs, long durationUs, Strea
      * inaccurate"), which can be far off for VBR or a file with cover art. One with a header is
      * read the same way (cheap: no decoding); its packets end where the header says, less the
      * encoder delay ffmpeg skips. The packets are read from the start of the file: seeking in an
-     * MP3 without a table of contents lands on estimated times too.
+     * MP3 without a table of contents lands on estimated times too. ADTS (raw AAC, format
+     * {@code aac}) has no duration at all, so ffmpeg estimates one from the bitrate the same way
+     * (a 3 s file read as 3.119 s); its packets are read too.
      */
     boolean lengthFromPackets() {
-        return audio != null && video == null && "mp3".equals(formatName);
+        return audio != null && video == null && ("mp3".equals(formatName) || "aac".equals(formatName));
     }
 
     /**
