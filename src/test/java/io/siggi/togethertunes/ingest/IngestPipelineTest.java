@@ -342,7 +342,9 @@ class IngestPipelineTest extends IngestPipelineTestBase {
                 new Case("source.mkv", new String[] {"-c:a", "libopus"}, "original.mkv", "opus/matroska,webm", 0),
                 new Case("source.m4a", new String[] {"-c:a", "aac"}, "original.m4a", "aac/mov,mp4,m4a,3gp,3g2,mj2", 1),
                 new Case("source.aac", new String[] {"-c:a", "aac", "-f", "adts"}, "original.aac", "aac/aac", 1),
-                new Case("source.ogg", new String[] {"-c:a", "libvorbis"}, "original.ogg", "vorbis/ogg", 0),
+                // ffmpeg's built-in Vorbis encoder (stereo only, experimental): Homebrew's ffmpeg 9 has no libvorbis
+                new Case("source.ogg", new String[] {"-ac", "2", "-c:a", "vorbis", "-strict", "-2"}, "original.ogg",
+                        "vorbis/ogg", 0),
                 new Case("source.aiff", new String[] {"-c:a", "pcm_s16be"}, "original.aiff", "pcm_s16be/aiff", 0),
                 new Case("source.M4A", new String[] {"-c:a", "alac"}, "original.m4a", "alac/mov,mp4,m4a,3gp,3g2,mj2", 0),
                 // WMA decodes 72 ms longer than its container says; verify accepts the decoded length
