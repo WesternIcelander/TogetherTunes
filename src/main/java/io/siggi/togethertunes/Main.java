@@ -591,6 +591,12 @@ public final class Main {
                 roomRegistry, roomQueue, database, Clock.systemUTC());
         roomSocket.covers(new io.siggi.togethertunes.library.Covers(dataDir));
         roomSocket.autoplay(autoplaySelections); // autoplay.resume
+        // Play on several devices (docs/ui.md): the users' device names (PUT /api/me/devices/{deviceId},
+        // looked up at each join) and their multiOutput (user_settings); unused names are swept below.
+        io.siggi.togethertunes.auth.UserDevices userDevices = new io.siggi.togethertunes.auth.UserDevices(database,
+                Clock.systemUTC());
+        roomSocket.devices(userDevices, new UserSettings(database));
+        me.devices(new io.siggi.togethertunes.auth.UserDevicesApi(userDevices, roomSocket::deviceRenamed));
         // Account deletion (DELETE /api/me, DELETE /api/admin/users/{id}; docs/auth.md#deleting-an-account):
         // the rooms the user owns go too, their sockets end, their uploads and picture are removed.
         io.siggi.togethertunes.rooms.AccountDeletion accountDeletion = new io.siggi.togethertunes.rooms.AccountDeletion(
@@ -766,6 +772,7 @@ public final class Main {
                 database, settings::retentionAuditDays, Clock.systemUTC())::sweep);
         retention.alsoRun("purged deleted users", userPurge::purgeUnaudited);
         retention.alsoRun("swept old library removal tombstones", librarySync::sweep);
+        retention.alsoRun("swept unused device names", userDevices::sweep);
         retention.start();
         // Starts the enabled RTMP pushes, then re-checks every 10 s.
         outputControl.start();

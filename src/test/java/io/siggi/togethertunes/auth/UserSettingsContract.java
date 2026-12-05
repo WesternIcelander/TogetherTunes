@@ -1,6 +1,9 @@
 package io.siggi.togethertunes.auth;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.google.gson.JsonObject;
@@ -19,7 +22,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** {@link UserSettings}: defaults, patches, stored values not understood, in both dialects. */
+/**
+ * {@link UserSettings}: defaults, patches, stored values not understood, {@code multiOutput}; and the
+ * device names ({@link UserDevices}), in both dialects.
+ */
 abstract class UserSettingsContract {
     static final long NOW = 1_800_000_000_000L;
 
@@ -245,5 +251,67 @@ abstract class UserSettingsContract {
             return null;
         });
         assertEquals(null, stored(jane));
+    }
+
+    /** "Play on several devices at once": off by default, kept next to the preferences, not a PATCH key. */
+    @Test
+    void multiOutputIsStoredButNotAPreference() throws SQLException {
+        String jane = fixtures.user("jane", false);
+        assertFalse(settings.multiOutput(jane));
+        settings.patch(jane, json("{\"theme\":\"dark\"}"));
+        settings.setMultiOutput(jane, true);
+        assertTrue(settings.multiOutput(jane));
+        assertEquals("dark", settings.get(jane).theme(), "the preferences are kept");
+        settings.patch(jane, json("{\"theme\":\"light\"}"));
+        assertTrue(settings.multiOutput(jane), "a patch keeps it");
+        assertEquals("unknown_setting", assertThrows(HttpError.class,
+                () -> settings.patch(jane, json("{\"multiOutput\":true}"))).code());
+        assertFalse(settings.get(jane).toJson().containsKey("multiOutput"));
+        settings.setMultiOutput(jane, false);
+        assertFalse(settings.multiOutput(jane));
+    }
+
+    /** Device names: set, reset (row gone), seen moves at most once a day, unused rows swept. */
+    @Test
+    void deviceNames() throws SQLException {
+        String jane = fixtures.user("jane", false);
+        String joe = fixtures.user("joe", false);
+        UserDevices devices = new UserDevices(db, clock);
+        assertNull(devices.seen(jane, "jane-device-1"));
+        devices.rename(jane, "jane-device-1", "Desk");
+        devices.rename(joe, "jane-device-1", "Joe's");
+        assertEquals("Desk", devices.seen(jane, "jane-device-1"));
+        devices.rename(jane, "jane-device-1", "Laptop");
+        assertEquals("Laptop", devices.seen(jane, "jane-device-1"));
+        devices.rename(jane, "jane-device-2", "Phone");
+        devices.rename(jane, "jane-device-2", null);
+        assertNull(devices.seen(jane, "jane-device-2"));
+        assertEquals(2L, count("SELECT COUNT(*) FROM user_devices"));
+        // 179 days later joe's device is seen, jane's isn't; a day after 180 days jane's goes
+        clock.advance(179L * 86_400_000L);
+        assertEquals("Joe's", devices.seen(joe, "jane-device-1"));
+        assertEquals(0, devices.sweep());
+        clock.advance(2L * 86_400_000L);
+        assertEquals(1, devices.sweep());
+        assertNull(devices.seen(jane, "jane-device-1"));
+        assertEquals("Joe's", devices.seen(joe, "jane-device-1"));
+        // cleaning
+        assertEquals("My  Phone".replace("  ", " "), UserDevices.cleanName("  My \t Phone "));
+        assertNull(UserDevices.cleanName("   "));
+        assertNull(UserDevices.cleanName(null));
+        assertEquals("invalid_name", assertThrows(HttpError.class, () -> UserDevices.cleanName("x".repeat(41))).code());
+        assertEquals("invalid_name", assertThrows(HttpError.class, () -> UserDevices.cleanName("a\u0000b")).code());
+        assertEquals("x".repeat(40), UserDevices.cleanClientName("x".repeat(50)));
+        assertEquals("ab", UserDevices.cleanClientName("a\u0000b"));
+        assertNull(UserDevices.cleanClientName(" \u0001 "));
+    }
+
+    private long count(String sql) throws SQLException {
+        return db.read(c -> {
+            try (PreparedStatement ps = c.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getLong(1);
+            }
+        });
     }
 }

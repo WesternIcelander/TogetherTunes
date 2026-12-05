@@ -42,6 +42,7 @@ abstract class InitialSchemaContract {
         t("role_permissions", "role_id", "permission");
         t("user_roles", "user_id", "role_id");
         t("user_settings", "user_id", "settings_json", "updated_at");
+        t("user_devices", "user_id", "device_id", "name", "updated_at", "last_seen_at");
         t("sessions", "id", "user_id", "token_hash", "kind", "created_at", "last_seen_at", "expires_at",
                 "user_agent", "ip", "label", "app_client_id");
         t("oauth_codes", "id", "code_hash", "user_id", "client_id", "redirect_uri", "code_challenge", "device_name",

@@ -118,8 +118,14 @@ class RoomSocketTest {
         jobs = new IngestJobs(db, clock);
         jobs.statusListener(wiring.registry()); // as Main wires it
         TestUploads.mediaApi(db, dir, wiring.registry().mediaAccess()).register(router);
-        new MeApi(accounts, new Users(db, passwords, clock), permissions, new Guests(db, settings, false), settings,
-                tickets).register(router);
+        MeApi me = new MeApi(accounts, new Users(db, passwords, clock), permissions, new Guests(db, settings, false),
+                settings, tickets);
+        // Play on several devices: device names and the stored multiOutput, as Main wires them.
+        io.siggi.togethertunes.auth.UserDevices userDevices = new io.siggi.togethertunes.auth.UserDevices(db, clock);
+        wiring.socket().devices(userDevices, new io.siggi.togethertunes.auth.UserSettings(db, clock));
+        me.devices(new io.siggi.togethertunes.auth.UserDevicesApi(userDevices,
+                (userId, deviceId, name) -> wiring.socket().deviceRenamed(userId, deviceId, name)));
+        me.register(router);
         wiring.socket().register(router, new WebSockets(new Csrf(ORIGIN, List.of("sid", "gid"))));
         server = WebServer.start("127.0.0.1", 0, router, dir.toFile());
         aliceId = accounts.createLocal("alice", "Alice", "alice-password", false, null, "account.register").id();
@@ -609,6 +615,171 @@ class RoomSocketTest {
         JsonObject cleared = other.await("sound");
         assertFalse(cleared.has("muted"), "forgotten with the holder: " + cleared);
         other.ok("{\"type\":\"sound.mute\",\"muted\":true}");
+    }
+
+    /** Joins {@code room} as window {@code windowId} of device {@code deviceId}; returns the holder flag. */
+    private boolean joinDevice(Client c, String room, String windowId, String deviceId, String extra) throws Exception {
+        c.ok("{\"type\":\"join\",\"room\":\"" + room + "\",\"windowId\":\"" + windowId + "\",\"deviceId\":\""
+                + deviceId + "\"" + extra + "}");
+        return c.await("sound").get("holder").getAsBoolean();
+    }
+
+    /** The {@code devices} message's entry for {@code deviceId} (waits for the next list that has it). */
+    private static JsonObject device(JsonObject devices, String deviceId) {
+        for (JsonElement e : devices.getAsJsonArray("items")) {
+            if (e.getAsJsonObject().get("deviceId").getAsString().equals(deviceId)) {
+                return e.getAsJsonObject();
+            }
+        }
+        return null;
+    }
+
+    /** Whether {@code deviceId} is listed and plays in a {@code devices} message. */
+    private static boolean active(JsonObject devices, String deviceId) {
+        JsonObject d = device(devices, deviceId);
+        return d != null && d.get("active").getAsBoolean();
+    }
+
+    /** The oldest unconsumed {@code devices} message that satisfies {@code p} (older ones are skipped). */
+    private static JsonObject devicesWhere(Client c, Predicate<JsonObject> p) throws InterruptedException {
+        return c.await(m -> m.get("type").getAsString().equals("devices") && p.test(m));
+    }
+
+    /**
+     * Play on several devices: the {@code devices} list after {@code sound} (only the person's own
+     * devices, this device and the dash), {@code sound.activate} / {@code sound.deactivate} /
+     * {@code sound.multi} (stored for users), the device name from {@code PUT /api/me/devices/{id}}
+     * and from an app's {@code deviceName}, and the checks.
+     */
+    @Test
+    void playOnSeveralDevices() throws Exception {
+        wiring.socket().sounds(new SoundHolders(150));
+        room("lounge", "public", "open");
+        room("party", "public", "open");
+        String aliceLaptop = sessions.create(aliceId, Actor.Via.BEARER, "laptop", null).token();
+
+        Client w1 = connect(alice, null);
+        w1.next("identity");
+        assertTrue(joinDevice(w1, "lounge", "browser-window-1", "browser-device-1", ""));
+        JsonObject first = w1.await("devices");
+        assertFalse(first.get("multiOutput").getAsBoolean(), "off by default");
+        JsonObject self = device(first, "browser-device-1");
+        assertEquals("web", self.get("kind").getAsString());
+        assertTrue(self.get("active").getAsBoolean() && self.get("thisDevice").getAsBoolean()
+                && self.get("thisWindow").getAsBoolean());
+        assertFalse(self.has("name"), "no name: the client's default");
+
+        // a second window of the same browser: the dash
+        Client w2 = connect(alice, null);
+        w2.next("identity");
+        assertFalse(joinDevice(w2, "lounge", "browser-window-2", "browser-device-1", ""));
+        JsonObject dash = device(w2.await("devices"), "browser-device-1");
+        assertTrue(dash.get("active").getAsBoolean() && dash.get("thisDevice").getAsBoolean());
+        assertFalse(dash.get("thisWindow").getAsBoolean());
+
+        // an app on another device, in another room
+        Client app = connect(aliceLaptop, null);
+        app.next("identity");
+        assertFalse(joinDevice(app, "party", "app-window-1", "app-device-1",
+                ",\"deviceKind\":\"ios\",\"deviceName\":\"  Alice's   iPhone \""));
+        JsonObject seen = devicesWhere(w1, m -> device(m, "app-device-1") != null);
+        JsonObject appDevice = device(seen, "app-device-1");
+        assertEquals("ios", appDevice.get("kind").getAsString());
+        assertEquals("Alice's iPhone", appDevice.get("name").getAsString());
+        assertEquals("party", appDevice.get("room").getAsString(), "another room is named");
+        assertFalse(device(seen, "browser-device-1").has("room"), "the same room isn't");
+
+        // bob never sees alice's devices
+        Client bobs = connect(bob, null);
+        bobs.next("identity");
+        assertTrue(joinDevice(bobs, "lounge", "bob-window-1", "bob-device-1", ""));
+        assertEquals(1, bobs.await("devices").getAsJsonArray("items").size());
+
+        // off: activate the app instead
+        w2.ok("{\"type\":\"sound.activate\",\"deviceId\":\"app-device-1\"}");
+        assertTrue(app.await("sound").get("holder").getAsBoolean());
+        w1.await("sound.released");
+        w2.await("sound.released");
+        devicesWhere(w1, m -> active(m, "app-device-1")
+                && !active(m, "browser-device-1"));
+        // the dash's click: this window takes it back
+        w2.ok("{\"type\":\"sound.activate\",\"deviceId\":\"browser-device-1\"}");
+        assertTrue(w2.await("sound").get("holder").getAsBoolean());
+        app.await("sound.released");
+        w1.await("sound.released"); // off: every other window is released, as with sound.claim
+
+        // several devices on (stored for the user): the app plays too
+        w1.ok("{\"type\":\"sound.multi\",\"enabled\":true}");
+        devicesWhere(app, m -> m.get("multiOutput").getAsBoolean());
+        assertTrue(new io.siggi.togethertunes.auth.UserSettings(db, clock).multiOutput(aliceId));
+        w1.ok("{\"type\":\"sound.activate\",\"deviceId\":\"app-device-1\"}");
+        assertTrue(app.await("sound").get("holder").getAsBoolean());
+        w2.quiet("sound.released");
+        devicesWhere(w1, m -> active(m, "app-device-1")
+                && active(m, "browser-device-1"));
+        // stop the app; the last one can't be stopped
+        w1.ok("{\"type\":\"sound.deactivate\",\"deviceId\":\"app-device-1\"}");
+        app.await("sound.released");
+        w1.error("cannot_deactivate", "{\"type\":\"sound.deactivate\",\"deviceId\":\"browser-device-1\"}");
+        // both again, then off from the app (playing): the app stays
+        w1.ok("{\"type\":\"sound.activate\",\"deviceId\":\"app-device-1\"}");
+        assertTrue(app.await("sound").get("holder").getAsBoolean());
+        app.ok("{\"type\":\"sound.multi\",\"enabled\":false}");
+        w2.await("sound.released");
+        app.quiet("sound.released");
+        assertFalse(new io.siggi.togethertunes.auth.UserSettings(db, clock).multiOutput(aliceId));
+
+        // naming a device reaches every window; a reset goes back to the default
+        HttpResponse<String> named = call(alice, "PUT", "/api/me/devices/browser-device-1", "{\"name\":\" Desk \"}");
+        assertEquals(200, named.statusCode(), named.body());
+        assertEquals("Desk", json(named).get("name").getAsString());
+        devicesWhere(app, m -> device(m, "browser-device-1") != null && device(m, "browser-device-1").has("name")
+                && device(m, "browser-device-1").get("name").getAsString().equals("Desk"));
+        // kept for the next join
+        Client w3 = connect(alice, null);
+        w3.next("identity");
+        joinDevice(w3, "lounge", "browser-window-3", "browser-device-1", "");
+        assertEquals("Desk", device(w3.await("devices"), "browser-device-1").get("name").getAsString());
+        HttpResponse<String> reset = call(alice, "PUT", "/api/me/devices/browser-device-1", "{\"name\":\"\"}");
+        assertEquals(200, reset.statusCode(), reset.body());
+        assertFalse(json(reset).has("name"));
+        devicesWhere(app, m -> !device(m, "browser-device-1").has("name"));
+        assertEquals(400, call(alice, "PUT", "/api/me/devices/bad", "{\"name\":\"x\"}").statusCode());
+        assertEquals(400, call(alice, "PUT", "/api/me/devices/browser-device-1",
+                "{\"name\":\"" + "x".repeat(41) + "\"}").statusCode());
+
+        // checks
+        w1.error("invalid_message", "{\"type\":\"join\",\"room\":\"lounge\",\"windowId\":\"browser-window-1\","
+                + "\"deviceId\":\"bad id\"}");
+        w1.error("invalid_message", "{\"type\":\"sound.activate\"}");
+        w1.error("device_not_found", "{\"type\":\"sound.activate\",\"deviceId\":\"nobodys-device\"}");
+        w1.error("invalid_message", "{\"type\":\"sound.multi\"}");
+        w1.ok("{\"type\":\"sound.focus\"}");
+        Client noWindow = connect(alice, null);
+        noWindow.next("identity");
+        noWindow.ok("{\"type\":\"join\",\"room\":\"lounge\"}");
+        noWindow.error("no_window", "{\"type\":\"sound.activate\",\"deviceId\":\"app-device-1\"}");
+        noWindow.error("no_window", "{\"type\":\"sound.multi\",\"enabled\":true}");
+        Client anon = connect(null, null);
+        anon.next("identity");
+        anon.ok("{\"type\":\"join\",\"room\":\"lounge\",\"windowId\":\"anon-window-1\",\"deviceId\":\"anon-device-1\"}");
+        anon.quiet("devices");
+        anon.error("identity_required", "{\"type\":\"sound.multi\",\"enabled\":true}");
+        assertEquals(401, call(null, "PUT", "/api/me/devices/anon-device-1", "{\"name\":\"x\"}").statusCode());
+
+        // a guest's setting is kept in memory; guests can't name devices
+        HttpResponse<String> created = call(null, "POST", "/api/me/guest", null);
+        String cookie = created.headers().allValues("Set-Cookie").stream().filter(v -> v.startsWith("gid="))
+                .map(v -> v.substring(0, v.indexOf(';'))).findFirst().orElseThrow();
+        Client guest = connect(null, cookie);
+        guest.next("identity");
+        assertTrue(joinDevice(guest, "lounge", "guest-window-1", "guest-device-1", ""));
+        guest.ok("{\"type\":\"sound.multi\",\"enabled\":true}");
+        devicesWhere(guest, m -> m.get("multiOutput").getAsBoolean());
+        HttpResponse<String> guestName = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port()
+                        + "/api/me/devices/guest-device-1")).header("Cookie", cookie).header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString("{\"name\":\"x\"}")).build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(401, guestName.statusCode());
     }
 
     /** Stops the room's autoplay as {@link AutoplayStop#check} would (nobody was there for 120 min). */

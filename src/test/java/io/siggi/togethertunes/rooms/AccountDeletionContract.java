@@ -255,6 +255,7 @@ abstract class AccountDeletionContract {
                 "SELECT COUNT(*) FROM user_identities WHERE user_id = ?",
                 "SELECT COUNT(*) FROM user_roles WHERE user_id = ?",
                 "SELECT COUNT(*) FROM user_settings WHERE user_id = ?",
+                "SELECT COUNT(*) FROM user_devices WHERE user_id = ?",
                 "SELECT COUNT(*) FROM library_entries WHERE user_id = ?",
                 "SELECT COUNT(*) FROM playlists WHERE owner_id = ?",
                 "SELECT COUNT(*) FROM room_autoplay_selections WHERE user_id = ?",
@@ -309,6 +310,8 @@ abstract class AccountDeletionContract {
         sql("INSERT INTO user_identities (id, user_id, provider_id, subject, created_at) VALUES (?, ?, 'p1', 'sub-c', 1)",
                 UuidV7.newId(), carolId);
         sql("INSERT INTO user_settings (user_id, settings_json, updated_at) VALUES (?, '{}', 1)", carolId);
+        sql("INSERT INTO user_devices (user_id, device_id, name, updated_at, last_seen_at)"
+                + " VALUES (?, 'carols-phone-1', 'Phone', 1, 1)", carolId);
         String invite = UuidV7.newId();
         sql("INSERT INTO invites (id, code_hash, created_by_user_id, created_at, expires_at) VALUES (?, 'h', ?, 1, ?)",
                 invite, carolId, T0 + 86_400_000L);

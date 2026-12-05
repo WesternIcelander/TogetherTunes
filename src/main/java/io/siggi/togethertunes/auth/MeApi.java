@@ -54,6 +54,8 @@ import java.util.Objects;
  *       user).</li>
  *   <li>{@code GET}/{@code PATCH /api/me/settings}: the user's preferences, when
  *       {@link #userSettings} was given ({@link UserSettingsApi}).</li>
+ *   <li>{@code PUT /api/me/devices/{deviceId}}: names one of the user's devices, when
+ *       {@link #devices} was given ({@link UserDevicesApi}).</li>
  * </ul>
  */
 public final class MeApi {
@@ -64,6 +66,7 @@ public final class MeApi {
     private final Settings settings;
     private final IdentityTickets tickets;
     private UserSettingsApi userSettings;
+    private UserDevicesApi devices;
     private AvatarsApi avatars;
     private AccountDeleter accountDeleter;
     private LibraryVersions libraryVersions;
@@ -104,6 +107,11 @@ public final class MeApi {
         this.userSettings = Objects.requireNonNull(userSettings);
     }
 
+    /** Also serves {@code PUT /api/me/devices/{deviceId}} ({@link UserDevicesApi}); call before {@link #register}. */
+    public void devices(UserDevicesApi devices) {
+        this.devices = Objects.requireNonNull(devices);
+    }
+
     /**
      * Also serves the profile pictures ({@link AvatarsApi}: {@code /api/me/avatar}, the admin's removal,
      * {@code /avatars/...}), and {@code GET /api/me} gives a user's {@code avatarUrl}; call before
@@ -131,6 +139,9 @@ public final class MeApi {
         }
         if (avatars != null) {
             avatars.register(router);
+        }
+        if (devices != null) {
+            devices.register(router);
         }
     }
 

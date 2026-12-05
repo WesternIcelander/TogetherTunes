@@ -58,8 +58,18 @@ public final class UserSettings {
     public static final String HEART_UNLIKED = "heartUnliked";
     public static final String LOGO = "logo";
 
+    /**
+     * "Play on several devices at once" ({@code docs/ui.md} "Play on several devices"): stored in the
+     * same row, but not one of the preferences of {@code GET}/{@code PATCH /api/me/settings}; the
+     * WebSocket's {@code sound.multi} sets it ({@link #multiOutput}, {@link #setMultiOutput}).
+     */
+    public static final String MULTI_OUTPUT = "multiOutput";
+
     private static final List<String> KEYS = List.of(DOUBLE_CLICK_ALONE, WEB_AUDIO, DEBUG, THEME, ACCENT, HEART_LIKED,
             HEART_UNLIKED, LOGO);
+    /** The keys a row keeps: the preferences and {@link #MULTI_OUTPUT}. */
+    private static final List<String> STORED_KEYS = List.of(DOUBLE_CLICK_ALONE, WEB_AUDIO, DEBUG, THEME, ACCENT,
+            HEART_LIKED, HEART_UNLIKED, LOGO, MULTI_OUTPUT);
 
     private static final List<String> DOUBLE_CLICK_VALUES = List.of("play", "queue");
     private static final List<String> WEB_AUDIO_VALUES = List.of("auto", "on", "off");
@@ -136,7 +146,26 @@ public final class UserSettings {
         if (valid.isEmpty()) {
             return get(userId);
         }
-        return effective(db.write(c -> {
+        return effective(store(userId, valid));
+    }
+
+    /** Whether the user turned on "Play on several devices at once" (off by default). */
+    public boolean multiOutput(String userId) throws SQLException {
+        Boolean b = bool(db.read(c -> stored(c, userId, false)).get(MULTI_OUTPUT));
+        return b != null && b;
+    }
+
+    /** Turns "Play on several devices at once" on or off for the user. */
+    public void setMultiOutput(String userId, boolean enabled) throws SQLException {
+        Objects.requireNonNull(userId);
+        JsonObject change = new JsonObject();
+        change.addProperty(MULTI_OUTPUT, enabled);
+        store(userId, change);
+    }
+
+    /** Sets the (valid) keys of {@code valid} in the user's row; returns what the row holds now. */
+    private JsonObject store(String userId, JsonObject valid) throws SQLException {
+        return db.write(c -> {
             // Make sure the row exists, then lock it (PostgreSQL), so concurrent patches of
             // different keys don't lose each other's change.
             try (PreparedStatement ps = c.prepareStatement(db.dialect().upsert("user_settings",
@@ -152,7 +181,7 @@ public final class UserSettings {
             }
             // Keep only the keys this version knows (drops leftovers of removed settings).
             JsonObject keep = new JsonObject();
-            for (String key : KEYS) {
+            for (String key : STORED_KEYS) {
                 if (stored.has(key)) {
                     keep.add(key, stored.get(key));
                 }
@@ -165,7 +194,7 @@ public final class UserSettings {
                 ps.executeUpdate();
             }
             return keep;
-        }));
+        });
     }
 
     // ------------------------------------------------------------- internals

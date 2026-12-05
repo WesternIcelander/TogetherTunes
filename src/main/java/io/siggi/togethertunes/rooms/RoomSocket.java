@@ -74,8 +74,12 @@ import java.util.concurrent.Semaphore;
  * ({@code holder}); {@code sound.claim} takes the sound for the window, and the actor's other
  * windows get {@code sound.released}. {@code sound.mute} from any of the actor's windows is relayed to
  * the holder window ({@code sound.mute}); the holder reports its listener mute with
- * {@code sound.muted}, and the other windows get it in {@code sound} ({@code muted}). Anonymous
- * sockets take no part.
+ * {@code sound.muted}, and the other windows get it in {@code sound} ({@code muted}). The
+ * {@code join} may also carry the page's or app's {@code deviceId} (kept per browser profile or app
+ * install), {@code deviceKind} and (apps) {@code deviceName}: the person's windows are grouped into
+ * devices, each window gets the person's {@code devices} list, and {@code sound.activate},
+ * {@code sound.deactivate}, {@code sound.multi} and {@code sound.focus} choose which devices play
+ * ("Play on several devices", {@link SoundHolders}). Anonymous sockets take no part.
  *
  * <p><b>Sending.</b> Every outgoing message goes through the socket's bounded outbox and one
  * sender thread, so the room executor and broadcaster never wait on a socket. A socket whose
@@ -114,6 +118,10 @@ public final class RoomSocket {
     private volatile IngestProgress ingestProgress = IngestProgress.NONE;
     private volatile long ingestIntervalMs = RoomBroadcaster.INGEST_INTERVAL_MS;
     private volatile SoundHolders sounds = new SoundHolders();
+    /** The users' device names ({@code null}: not looked up). */
+    private volatile io.siggi.togethertunes.auth.UserDevices userDevices;
+    /** Where users' {@code multiOutput} is stored ({@code null}: in memory only). */
+    private volatile io.siggi.togethertunes.auth.UserSettings userSettings;
 
     public RoomSocket(ActorResolver actors, IdentityTickets tickets, Guests guests, Settings settings, Rooms rooms,
                       RoomGuests roomGuests, RoomRegistry registry, RoomQueue queue, Database db, Clock clock) {
@@ -245,6 +253,24 @@ public final class RoomSocket {
         this.sounds = Objects.requireNonNull(sounds);
     }
 
+    /**
+     * Looks up the users' device names in {@code devices} at each {@code join}, and keeps users'
+     * "Play on several devices at once" ({@code sound.multi}) in {@code settings}.
+     */
+    public void devices(io.siggi.togethertunes.auth.UserDevices devices,
+                        io.siggi.togethertunes.auth.UserSettings settings) {
+        this.userDevices = Objects.requireNonNull(devices);
+        this.userSettings = Objects.requireNonNull(settings);
+    }
+
+    /**
+     * A user named one of their devices ({@code PUT /api/me/devices/{deviceId}}; {@code name}
+     * {@code null}: reset): their open windows get a fresh {@code devices} list.
+     */
+    public void deviceRenamed(String userId, String deviceId, String name) {
+        sounds.renamed("u:" + userId, deviceId, name);
+    }
+
     /** How many rooms have a broadcaster (tests). */
     int broadcasterCount() {
         return broadcasters.size();
@@ -286,6 +312,15 @@ public final class RoomSocket {
         private String soundKey;
         /** The registry it is registered with; guarded by {@link #lock}. */
         private SoundHolders soundRegistry;
+        /** The device of the window (from {@code join}; {@code null}: the window is its own); guarded by {@link #lock}. */
+        private String deviceId;
+        /** {@code deviceKind} and the app's {@code deviceName} from {@code join}; guarded by {@link #lock}. */
+        private String deviceKind = SoundHolders.KIND_WEB;
+        private String deviceName;
+        /** The room the socket joined, for the device list; guarded by {@link #lock}. */
+        private String soundRoomId;
+        private String soundRoomName;
+        private boolean soundRoomAlone;
 
         Connection(SimpleWebsocket ws, Actor actor, ActorResolver.Credentials credentials) {
             this.ws = ws;
@@ -411,11 +446,63 @@ public final class RoomSocket {
             send(msg);
         }
 
+        @Override
+        public void devices(boolean multiOutput, List<SoundHolders.DeviceView> items) {
+            JsonObject msg = new JsonObject();
+            msg.addProperty("type", "devices");
+            msg.addProperty("multiOutput", multiOutput);
+            JsonArray list = new JsonArray();
+            for (SoundHolders.DeviceView d : items) {
+                JsonObject o = new JsonObject();
+                o.addProperty("deviceId", d.deviceId());
+                o.addProperty("kind", d.kind());
+                if (d.name() != null) {
+                    o.addProperty("name", d.name());
+                }
+                o.addProperty("active", d.active());
+                o.addProperty("thisDevice", d.thisDevice());
+                o.addProperty("thisWindow", d.thisWindow());
+                if (d.room() != null) {
+                    o.addProperty("room", d.room());
+                }
+                if (d.alone()) {
+                    o.addProperty("alone", true);
+                }
+                list.add(o);
+            }
+            msg.add("items", list);
+            send(msg);
+        }
+
         /**
          * Registers the socket's window for its current actor (again after the actor changed);
          * nothing without a window id or for an anonymous socket.
          */
         private void soundOpen() {
+            // The user's name for the device and their multiOutput, read before taking the lock.
+            Actor who = actor;
+            String device;
+            synchronized (lock) {
+                device = deviceId;
+            }
+            boolean nameKnown = false;
+            String savedName = null;
+            Boolean multi = null;
+            if (who instanceof Actor.User u) {
+                try {
+                    io.siggi.togethertunes.auth.UserDevices names = userDevices;
+                    if (names != null && device != null) {
+                        savedName = names.seen(u.userId(), device);
+                        nameKnown = true;
+                    }
+                    io.siggi.togethertunes.auth.UserSettings prefs = userSettings;
+                    if (prefs != null) {
+                        multi = prefs.multiOutput(u.userId());
+                    }
+                } catch (java.sql.SQLException e) {
+                    LOG.log(System.Logger.Level.WARNING, "WebSocket " + id + ": reading the device failed", e);
+                }
+            }
             synchronized (lock) {
                 String key = SoundHolders.keyOf(actor);
                 if (closed || windowId == null || key == null) {
@@ -428,7 +515,9 @@ public final class RoomSocket {
                 }
                 soundKey = key;
                 soundRegistry = reg;
-                reg.open(key, windowId, this);
+                boolean same = Objects.equals(device, deviceId);
+                reg.open(key, windowId, this, new SoundHolders.Open(deviceId, deviceKind, deviceName,
+                        nameKnown && same, savedName, soundRoomId, soundRoomName, soundRoomAlone, multi));
             }
         }
 
@@ -447,6 +536,49 @@ public final class RoomSocket {
             synchronized (lock) {
                 requireSoundWindow();
                 soundRegistry.claim(soundKey, windowId);
+            }
+            return null;
+        }
+
+        /** {@code sound.activate}: that device plays (instead of, or with {@code multiOutput} next to, the others). */
+        private JsonObject activateDevice(JsonObject msg) {
+            String device = deviceIdOf(msg);
+            synchronized (lock) {
+                requireSoundWindow();
+                soundRegistry.activate(soundKey, windowId, device);
+            }
+            return null;
+        }
+
+        /** {@code sound.deactivate}: that device stops (only with {@code multiOutput} and another playing). */
+        private JsonObject deactivateDevice(JsonObject msg) {
+            String device = deviceIdOf(msg);
+            synchronized (lock) {
+                requireSoundWindow();
+                soundRegistry.deactivate(soundKey, windowId, device);
+            }
+            return null;
+        }
+
+        /** {@code sound.multi}: "Play on several devices at once"; stored for users. */
+        private JsonObject multiOutput(JsonObject msg) throws Exception {
+            boolean enabled = requiredBoolean(msg, "enabled");
+            synchronized (lock) {
+                requireSoundWindow();
+                soundRegistry.multi(soundKey, windowId, enabled);
+            }
+            io.siggi.togethertunes.auth.UserSettings prefs = userSettings;
+            if (prefs != null && actor instanceof Actor.User u) {
+                prefs.setMultiOutput(u.userId(), enabled);
+            }
+            return null;
+        }
+
+        /** {@code sound.focus}: the window was focused (its device's most recent window). */
+        private JsonObject focusWindow() {
+            synchronized (lock) {
+                requireSoundWindow();
+                soundRegistry.focus(soundKey, windowId);
             }
             return null;
         }
@@ -524,6 +656,10 @@ public final class RoomSocket {
                 case "sound.claim" -> handle(rid, this::claimSound);
                 case "sound.mute" -> handle(rid, () -> muteSound(msg));
                 case "sound.muted" -> handle(rid, () -> reportMuted(msg));
+                case "sound.activate" -> handle(rid, () -> activateDevice(msg));
+                case "sound.deactivate" -> handle(rid, () -> deactivateDevice(msg));
+                case "sound.multi" -> handle(rid, () -> multiOutput(msg));
+                case "sound.focus" -> handle(rid, this::focusWindow);
                 case "queue.add" -> slow(rid, () -> add(ridFinal, msg));
                 case "queue.addPlaylist" -> slow(rid, () -> addPlaylist(msg));
                 case "queue.nextEpisode" -> slow(rid, () -> room((j, a) -> {
@@ -738,6 +874,13 @@ public final class RoomSocket {
             if (window != null && !SoundHolders.validWindowId(window)) {
                 throw new HttpError(400, "invalid_message", "windowId must be 8 to 64 letters, digits, _ or -");
             }
+            String device = optionalString(msg, "deviceId");
+            if (device != null && !SoundHolders.validWindowId(device)) {
+                throw new HttpError(400, "invalid_message", "deviceId must be 8 to 64 letters, digits, _ or -");
+            }
+            String kind = SoundHolders.kind(optionalString(msg, "deviceKind"));
+            String clientName = io.siggi.togethertunes.auth.UserDevices.cleanClientName(
+                    optionalString(msg, "deviceName"));
             refreshActor();
             leaveRoom();
             Actor who = actor;
@@ -775,6 +918,12 @@ public final class RoomSocket {
                                 soundClose();
                                 windowId = window;
                             }
+                            deviceId = device;
+                            deviceKind = kind;
+                            deviceName = clientName;
+                            soundRoomId = roomId;
+                            soundRoomName = access.room().name();
+                            soundRoomAlone = access.room().alone();
                         }
                         soundOpen();
                     }
@@ -1064,6 +1213,15 @@ public final class RoomSocket {
             throw new HttpError(400, "invalid_message", "section must be manual or autoplay");
         }
         return section;
+    }
+
+    /** The {@code deviceId} of a {@code sound.activate} / {@code sound.deactivate}. */
+    private static String deviceIdOf(JsonObject msg) {
+        String device = optionalString(msg, "deviceId");
+        if (!SoundHolders.validWindowId(device)) {
+            throw new HttpError(400, "invalid_message", "deviceId must be 8 to 64 letters, digits, _ or -");
+        }
+        return device;
     }
 
     private static boolean requiredBoolean(JsonObject msg, String name) {

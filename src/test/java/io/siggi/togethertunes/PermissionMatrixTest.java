@@ -234,6 +234,9 @@ class PermissionMatrixTest {
             row("GET /api/me/settings", c -> Call.get("/api/me/settings"), 401, 401, 200, 200),
             row("PATCH /api/me/settings", c -> Call.patch("/api/me/settings", "{\"doubleClickAlone\":\"queue\"}"),
                     401, 401, 200, 200),
+            // Device names (UserDevicesApi, "Play on several devices"): users only.
+            row("PUT /api/me/devices/{deviceId}", c -> Call.put("/api/me/devices/matrix-device-1", "{\"name\":\"Phone\"}"),
+                    401, 401, 200, 200),
             // Profile pictures (AvatarsApi): users only; "hello" isn't a PNG. Anyone may load a picture
             // (none set here: 404).
             row("PUT /api/me/avatar", c -> Call.put("/api/me/avatar", "hello"), 401, 401, 422, 422),
@@ -651,6 +654,8 @@ class PermissionMatrixTest {
 
     private MeApi withUserSettings(MeApi me, Accounts accounts, Permissions permissions) {
         me.userSettings(new UserSettingsApi(new UserSettings(database, clock)));
+        me.devices(new io.siggi.togethertunes.auth.UserDevicesApi(
+                new io.siggi.togethertunes.auth.UserDevices(database, clock), null));
         me.avatars(new io.siggi.togethertunes.auth.AvatarsApi(new io.siggi.togethertunes.auth.Avatars(database,
                 dir.resolve("data").resolve("avatars"), dir.resolve("data").resolve("tmp"),
                 new io.siggi.togethertunes.ingest.Tools(TestUploads.onPath("ffmpeg"), null), clock),

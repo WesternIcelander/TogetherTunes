@@ -186,6 +186,7 @@ class DtoIpLeakTest {
             "io.siggi.togethertunes.rooms.RoomBans$Entry",
             "io.siggi.togethertunes.rooms.RoomBans$Page",
             "io.siggi.togethertunes.rooms.Rooms$Restricted",
+            "io.siggi.togethertunes.rooms.SoundHolders$DeviceView",
             "io.siggi.togethertunes.rooms.RequestSearch$Page",
             "io.siggi.togethertunes.library.ItemSearch$Page",
             "io.siggi.togethertunes.library.ItemSearch$Hit",
@@ -294,6 +295,11 @@ class DtoIpLeakTest {
             Map.entry("io.siggi.togethertunes.auth.AuthApi$TokenRequest", "request body (inbound)"),
             Map.entry("io.siggi.togethertunes.auth.AuthApi$PasswordChangeRequest", "request body (inbound)"),
             Map.entry("io.siggi.togethertunes.auth.MeApi$GuestRequest", "request body (inbound)"),
+            Map.entry("io.siggi.togethertunes.auth.UserDevicesApi$RenameRequest", "request body (inbound)"),
+            Map.entry("io.siggi.togethertunes.rooms.SoundHolders$Open", "what a socket hands the sound registry"
+                    + " (device, room, stored settings); never sent"),
+            Map.entry("io.siggi.togethertunes.rooms.SoundHolders$Room", "the room a window is in, kept in memory;"
+                    + " only its name reaches the owner's own devices list (DeviceView)"),
             Map.entry("io.siggi.togethertunes.auth.MeApi$PatchRequest", "request body (inbound)"),
             Map.entry("io.siggi.togethertunes.auth.MeApi$DeleteRequest", "request body (inbound)"),
             Map.entry("io.siggi.togethertunes.auth.SetupApi$SetupRequest", "request body (inbound)"),
@@ -1013,6 +1019,9 @@ class DtoIpLeakTest {
         assertFalse(linked.isEmpty());
         produced.add(linked);
         produced.add(new ArrayList<>(settings.all().values())); // some are null (unset)
+        // The devices message ("Play on several devices"): device ids, kinds, names and a room name.
+        produced.add(new io.siggi.togethertunes.rooms.SoundHolders.DeviceView("dto-device-1", "web", "Phone", true,
+                true, false, "Party", false));
         String closes = expect(200, anon(), "GET", "/test/ws-echo/closes?tag=dto-leak", null).body();
         Class<?> closed = Class.forName("io.siggi.togethertunes.http.EchoEndpoint$Closed");
         for (JsonElement e : JsonParser.parseString(closes).getAsJsonObject().getAsJsonArray("closes")) {
