@@ -53,11 +53,11 @@ As implemented (`library/ItemSearch`, used by `rooms/RequestSearch` and `GET /ap
 
 ## Media access rules
 
-Every media route (`GET /media/{itemId}/{file}` and `GET /media/{itemId}/v/{N}/{file}` with `audio.m4a`, `audio-only.m4a`, `mezz.mp4`, `original`, `cover.jpg`, and the view report `POST /api/items/{id}/view`) is decided as follows:
+Every media route (`GET /media/{itemId}/{file}` and `GET /media/{itemId}/v/{N}/{file}` with `audio.m4a`, `audio-only.m4a`, `mezz.mp4`, `original`, `cover.jpg`, `cover-thumb.jpg`, and the view report `POST /api/items/{id}/view`) is decided as follows:
 
 1. **Logged-in user:** allowed. A direct link is enough; the item doesn't have to be in their library.
 2. **Guest or anonymous** (**guests never download**, M9: the former `guests.download` setting is gone): allowed **only if** the item is the **current** entry, or the **next** entry, in the queue of a room **they are in** right now. The next entry is allowed so clients can preload it. A room that **forces requests-only mode** (`requestsOnly`, [ui.md](ui.md#requests-only-mode)) doesn't count: its pages play nothing, so being in it is no reason to fetch (another room they are in that plays the item still is). Otherwise: `403 forbidden` with the message "You don't have access to this item." (2026-11-24): the same for every refusal, it never says why.
-3. Cover images are always allowed when metadata is visible. They are needed to render request search results and now-playing info.
+3. Cover images (`cover.jpg` and its thumbnail `cover-thumb.jpg`) are always allowed when metadata is visible. They are needed to render request search results and now-playing info.
 
 **Signed media URLs** (`?sig=`, for app players without headers, [api.md](api.md) `POST /api/items/{id}/media-urls`): a request with `sig` is decided as the user who asked for it (rule 1), through the session it was issued to, checked on every request; see [auth.md](auth.md#sessions).
 

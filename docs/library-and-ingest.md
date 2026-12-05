@@ -339,6 +339,15 @@ The image is rendered with Java2D at the output resolution:
 
 Don't rely on colour alone to convey anything: use text labels and strong contrast.
 
+### Cover thumbnails
+
+Added 2026-12-05 (Siggi: covers in lists shouldn't load the full-resolution artwork just to show it small). Next to every `cover.jpg` (up to 1200 px a side) a version has **`cover-thumb.jpg`**: the cover scaled to at most **200 px on its longest side** (sharp at ~48 CSS px on 3× screens; never upscaled), JPEG `-q:v 5` (about quality 80), made with ffmpeg from the version's own `cover.jpg` (`ingest/CoverThumbs`), so it has the cover's orientation and cropped letterbox bars.
+
+- **Made at publish:** every publish of a version with a cover (ingest, refetch, re-encodes, trims, the card-only re-encode of a looked-up or replaced cover, the still-image audio version) makes it in the work directory just before the publish; one carried over from the current version is made again, since the cover may have changed. Undo hard-links it with the version's other files, and version clean-up, purge and delete record remove it with the version (version 0's flat files list it in `MediaVersions.ENCODE_FILES`). A failure is logged in the job and never fails it.
+- **Existing covers: made on first request, no backfill pass.** `GET /media/…/cover-thumb.jpg` for a version that has a `cover.jpg` but no thumbnail makes it then (at most 2 at once; concurrent requests for one version share one ffmpeg run) and serves it; it is kept for later requests. The input is only ever the version's own `cover.jpg`, which ingest wrote. If it can't be made, the full cover is served in its place with `Cache-Control: private, no-cache` (even on a versioned URL, so the browser asks again later), and that version isn't tried again until a restart. Chosen over a startup backfill because a library is browsed a page at a time: only covers someone looks at are made, and nothing runs at startup.
+- **API:** wherever an item carries `coverUrl`, it carries `coverThumbUrl` too (the room state's items, linked items), the same versioned URL scheme and caching; access like the cover (open to anyone). Signed media URLs list it with the cover. Library and search rows, which carry no cover URL, use `/media/{id}/cover-thumb.jpg`.
+- **Web:** small covers use the thumbnail: library, playlist and search rows, the search dropdown, the queue, suggestions and history, the player bar and the mobile mini bar (`web/src/coverurl.ts`). The full cover stays for the Now Playing card (desktop and mobile), the item page, a playlist's large header cover, cards and the Media Session artwork.
+
 ### Card fonts
 
 (Added 2026-11-10 after Siggi's Docker demo crashed at startup rendering the filler cards: `UnsatisfiedLinkError: … libfreetype.so.6`.) Card text (item cards, filler cards, the overlay's "Requests at …" line) is drawn by `fonts.CardFonts`, a **fallback chain resolved per character run** (`Font.canDisplay`):
@@ -430,7 +439,7 @@ Steps: `probe → (download) → loudness pass 1 → encode → extract audio.m4
 
 ### Storage layout and media versions
 
-Added 2026-11-10 (Siggi: "Do it", after asking why a re-encode can't replace files in use). Every encode of an item publishes into **its own directory** `media/<itemId>/v<N>/` (`mezz.mp4`, `audio.m4a`, `card.mp4`, `index.bin`, `cover.jpg`; a video with an [audio trim](#audio-trim) also `audio-only.m4a` and `index-audio-only.bin`), and `items.media_version` names the current one ([data-model.md](data-model.md)). The kept original stays at `media/<itemId>/original.<ext>`, outside the versions (one per item).
+Added 2026-11-10 (Siggi: "Do it", after asking why a re-encode can't replace files in use). Every encode of an item publishes into **its own directory** `media/<itemId>/v<N>/` (`mezz.mp4`, `audio.m4a`, `card.mp4`, `index.bin`, `cover.jpg` with its [thumbnail](#cover-thumbnails) `cover-thumb.jpg`; a video with an [audio trim](#audio-trim) also `audio-only.m4a` and `index-audio-only.bin`), and `items.media_version` names the current one ([data-model.md](data-model.md)). The kept original stays at `media/<itemId>/original.<ext>`, outside the versions (one per item).
 
 - **Version 0 is the flat layout:** items published before versions existed have their files directly in `media/<itemId>/`. They are **not moved** (so nothing has to survive a restart halfway); their next encode becomes `v1/`, and the flat files are then deleted like any old version, by name, leaving the original.
 - **Numbers only grow:** a publish takes `max(media_version, highest v* directory present) + 1`, and a purge keeps `media_version`, so a refetch after a purge gets a new number too and a versioned URL never names other bytes.

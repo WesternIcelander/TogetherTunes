@@ -224,11 +224,13 @@ Content-Type: application/json
 {"expiresAt": 1795392000000, "mediaVersion": 2,
  "files": {"audio.m4a": "/media/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/v/2/audio.m4a?sig=AQAAAZ…",
            "mezz.mp4": "/media/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/v/2/mezz.mp4?sig=AQAAAZ…",
-           "cover.jpg": "/media/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/v/2/cover.jpg?sig=AQAAAZ…"}}
+           "cover.jpg": "/media/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/v/2/cover.jpg?sig=AQAAAZ…",
+           "cover-thumb.jpg": "/media/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/v/2/cover-thumb.jpg?sig=AQAAAZ…"}}
 ```
 
 - **Fetch once per item play**, prefix the URLs with the server's base URL and hand them to the player as they are (no headers; Range works as usual). The body is optional (default 6 h, 60 s to 24 h).
 - **Refresh before `expiresAt`** (e.g. when less than 10 minutes are left and the player may still need bytes, or when a play resumes much later): fetch again and swap the URL. A URL also stops working when the app's token is revoked (sign-out) or expires, or the account is disabled or deleted; any refusal is a plain `403`, so on a `403` fetch new URLs once, and if that fails too, treat it like a `401` on the API.
 - The URLs are versioned: a re-encode doesn't change the bytes behind them, and they keep working while that version exists. They name the version current when they were issued (`mediaVersion`).
 - `sig` is a credential: don't log it or put it in crash reports.
+- **Cover thumbnails** (2026-12-05, [library-and-ingest.md](library-and-ingest.md#cover-thumbnails)): every cover has a small `cover-thumb.jpg` beside it (at most 200 px on its longest side). Use it wherever a cover is shown small (library, playlist and search rows, the queue, history, the mini player) and keep `cover.jpg` for Now Playing, the item page and the system media controls: the room state and linked items carry `coverThumbUrl` next to every `coverUrl`, and a library row's thumbnail is `/media/{id}/v/{mediaVersion}/cover-thumb.jpg` (cache it like the cover: versioned URLs never change). Like the cover it is open to anyone, so it needs no signed URL.
 - **Downloads for offline** keep using `Authorization: Bearer` on the plain `/media/…` URLs (URLSession can send headers); signed URLs are for streaming playback only.

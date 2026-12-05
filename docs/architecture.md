@@ -52,6 +52,7 @@
       card.mp4            2 s still-card GOP (audio-only items; also used as transition card)
       index.bin           packager sample index (see library-and-ingest.md)
       cover.jpg           artwork (embedded, from YouTube thumbnail, or generated)
+      cover-thumb.jpg     the cover's thumbnail (≤ 200 px) for covers shown small (library-and-ingest.md#cover-thumbnails)
   cards/<encoding>/       (e.g. cards/720p30-3000k-v3/) reference.mp4 + reference.avcC; server-wide filler cards paused/idle/loading/blank.mp4 (+ .key fingerprints)
   cards/custom/           server-wide custom card images as uploaded: <screen>-<hash>.png|jpg (media-types.md#custom-card-images)
   rooms/<roomId>/
