@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import io.siggi.togethertunes.auth.ActorRef;
 import io.siggi.togethertunes.db.Database;
+import io.siggi.togethertunes.ingest.CoverThumbs;
 import io.siggi.togethertunes.ingest.OriginalCleaner;
 import io.siggi.togethertunes.library.Covers;
 import io.siggi.togethertunes.library.MediaApi;
@@ -264,7 +265,7 @@ final class RoomViews {
     /**
      * An item: {@code id, kind, presentAsAudio, mediaType, show?: {name, season?, episode}, title,
      * artist?, album?, durationMs?, status}, and once it
-     * is {@code ready} its media URLs: {@code coverUrl} (only if that version has a {@code cover.jpg}), {@code audioUrl}, {@code videoUrl} (video
+     * is {@code ready} its media URLs: {@code coverUrl} (only if that version has a {@code cover.jpg}) with {@code coverThumbUrl} (its small thumbnail, for covers shown small), {@code audioUrl}, {@code videoUrl} (video
      * items), all of the item's current media version ({@code /media/{id}/v/{N}/…}, so a play
      * that started on it stays on it after a re-encode), and for an audio upload whose original browsers can play, {@code originalUrl} with
      * {@code originalGainDb} (the gain that brings it to the loudness of {@code audio.m4a}) and
@@ -314,6 +315,7 @@ final class RoomViews {
             String base = "/media/" + r.id() + "/";
             if (r.hasCover()) {
                 o.addProperty("coverUrl", MediaApi.url(r.id(), r.mediaVersion(), "cover.jpg"));
+                o.addProperty("coverThumbUrl", MediaApi.url(r.id(), r.mediaVersion(), CoverThumbs.FILE));
             }
             o.addProperty("audioUrl", MediaApi.url(r.id(), r.mediaVersion(),
                     audioOnlyFile ? MediaApi.AUDIO_ONLY : "audio.m4a"));

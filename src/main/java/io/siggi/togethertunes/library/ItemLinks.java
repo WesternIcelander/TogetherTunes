@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import io.siggi.togethertunes.db.UuidV7;
 import io.siggi.togethertunes.http.HttpError;
+import io.siggi.togethertunes.ingest.CoverThumbs;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.sql.Connection;
@@ -51,9 +52,11 @@ public final class ItemLinks {
     /**
      * A linked item as every viewer may see it.
      *
-     * @param coverUrl only while it is ready and its current version has a cover, else null
+     * @param coverUrl      only while it is ready and its current version has a cover, else null
+     * @param coverThumbUrl the cover's small thumbnail ({@link CoverThumbs}), whenever {@code coverUrl} is given
      */
-    public record Target(String id, String title, String artist, String coverUrl, String status, String mediaType) {
+    public record Target(String id, String title, String artist, String coverUrl, String coverThumbUrl, String status,
+                         String mediaType) {
     }
 
     /**
@@ -114,10 +117,11 @@ public final class ItemLinks {
                     }
                     String status = rs.getString(8);
                     int version = rs.getInt(9);
-                    String coverUrl = "ready".equals(status) && covers.exists(targetId, version)
-                            ? MediaApi.url(targetId, version, "cover.jpg") : null;
+                    boolean hasCover = "ready".equals(status) && covers.exists(targetId, version);
+                    String coverUrl = hasCover ? MediaApi.url(targetId, version, "cover.jpg") : null;
+                    String coverThumbUrl = hasCover ? MediaApi.url(targetId, version, CoverThumbs.FILE) : null;
                     out.add(new Link(rs.getString(1), kind, new Target(targetId, rs.getString(6), rs.getString(7),
-                            coverUrl, status, MediaType.effective(rs.getString(10), rs.getString(11))), null, null));
+                            coverUrl, coverThumbUrl, status, MediaType.effective(rs.getString(10), rs.getString(11))), null, null));
                 }
             }
         }

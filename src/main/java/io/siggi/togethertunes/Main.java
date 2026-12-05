@@ -543,7 +543,9 @@ public final class Main {
         // Guests and anonymous visitors may fetch the current and next items of the rooms they are in.
         // Signed media URLs (players without headers) use a key derived from the server key.
         MediaApi mediaApi = new MediaApi(database, dataDir, roomRegistry.mediaAccess(), Clock.systemUTC(),
-                MediaUrlSigner.fromServerKey(secrets));
+                MediaUrlSigner.fromServerKey(secrets))
+                // covers of versions from before thumbnails get one on first request (no backfill pass)
+                .thumbs(new io.siggi.togethertunes.ingest.CoverThumbs(Tools.from(config)));
         // Ingest and purges tell the rooms when an item's status changes (an idle room starts it).
         ingest.jobs().statusListener(roomRegistry);
         // An old media version is kept while its item is current or next in a room (and for its duration + 5 min).

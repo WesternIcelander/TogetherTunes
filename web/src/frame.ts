@@ -29,6 +29,7 @@ import { api } from "./api.js";
 import { actorLabel } from "./actor.js";
 import { AVATAR_CHANGED, avatarElement, avatarPlaceholder } from "./avatar.js";
 import { withClassification } from "./classifyprompt.js";
+import { coverSrc, type CoverUrls } from "./coverurl.js";
 import { draggable, dropZone } from "./dnd.js";
 import { draggedKeys, libraryAccepts, libraryTargetOf, moveIsNoop, playlistDrop, playlistOrderBody, queueDrop,
   queueExternalDrop, queueShowsPosition, type DragPayload, type LibraryTarget, type QueueSection } from "./dragdrop.js";
@@ -95,11 +96,15 @@ function byId<T extends HTMLElement = HTMLElement>(id: string): T {
   return el as T;
 }
 
-function cover(item: { id: string; coverUrl?: string; mediaType?: string } | undefined, className: string): HTMLElement {
-  if (item === undefined || item.coverUrl === undefined) {
+type CoverItem = CoverUrls & { id: string; mediaType?: string };
+
+/** An item's cover (the thumbnail unless `full`), or its media type's placeholder. */
+function cover(item: CoverItem | undefined, className: string, full = false): HTMLElement {
+  const src = coverSrc(item, full);
+  if (src === undefined) {
     return h("div", { class: className + " " + coverNoneClass(item?.mediaType), "aria-hidden": "true" });
   }
-  return h("img", { class: className, src: item.coverUrl, alt: "", loading: "lazy" });
+  return h("img", { class: className, src, alt: "", loading: "lazy" });
 }
 
 /** The bottom tabs' icons (mobile); the Account tab shows the person's picture or letter instead. */
@@ -1930,7 +1935,8 @@ export class Frame {
       title.textContent = c.item.title ?? "(unknown item)";
       title.href = itemPath(c.item.id);
       artist.textContent = c.item.artist ?? "";
-      if (coverEl.getAttribute("src") !== (c.item.coverUrl ?? null) || c.item.coverUrl === undefined) {
+      const src = coverSrc(c.item);
+      if (coverEl.getAttribute("src") !== (src ?? null) || src === undefined) {
         const next = cover(c.item, "cover pb-cover");
         next.id = "pb-cover";
         coverEl.replaceWith(next);
@@ -2183,7 +2189,7 @@ export class Frame {
       const key = (c?.item.id ?? "") + "|" + (c?.item.coverUrl ?? "") + "|" + (c?.item.title ?? room?.name() ?? "");
       if (card.dataset["key"] !== key) {
         card.dataset["key"] = key;
-        card.replaceChildren(cover(c?.item, "cover card-cover"),
+        card.replaceChildren(cover(c?.item, "cover card-cover", true),
           h("div", { class: "card-title", text: c?.item.title ?? (room?.name() ?? "") }),
           h("div", { class: "card-artist", text: c !== undefined ? c.item.artist ?? "" : "Nothing is playing" }));
       }

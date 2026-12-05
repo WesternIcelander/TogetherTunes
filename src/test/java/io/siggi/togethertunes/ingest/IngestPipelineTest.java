@@ -67,7 +67,7 @@ class IngestPipelineTest extends IngestPipelineTestBase {
         IngestJob job = run(Kind.UPLOAD, item);
         assertEquals(State.DONE, job.state(), job.log());
         Path itemDir = IngestPipeline.itemDir(data, item);
-        assertEquals(List.of("audio.m4a", "card.mp4", "cover.jpg", "index.bin", "original.flac"), layout(item));
+        assertEquals(List.of("audio.m4a", "card.mp4", "cover-thumb.jpg", "cover.jpg", "index.bin", "original.flac"), layout(item));
         Object[] original = originalRow(item);
         assertEquals("original.flac", original[0]);
         assertEquals("flac/flac", original[1]);
@@ -259,7 +259,7 @@ class IngestPipelineTest extends IngestPipelineTestBase {
         assertTrue(job.log().contains("step: download"));
         assertTrue(job.log().contains("[youtube] downloading 40.0%"), job.log());
         assertTrue(job.log().contains("[youtube] done 100.0%"), job.log());
-        assertEquals(List.of("audio.m4a", "card.mp4", "cover.jpg", "index.bin", "mezz.mp4", "original.mp4"),
+        assertEquals(List.of("audio.m4a", "card.mp4", "cover-thumb.jpg", "cover.jpg", "index.bin", "mezz.mp4", "original.mp4"),
                 layout(item));
         // the square art of the 16:9 thumbnail, its grey letterbox bars cropped off (CoverBars)
         java.awt.image.BufferedImage cover = CardRenderer.readImage(cur(item).resolve("cover.jpg"));
@@ -482,7 +482,7 @@ class IngestPipelineTest extends IngestPipelineTestBase {
         IngestJob job = run(q, Kind.UPLOAD, item);
         assertEquals(State.DONE, job.state(), job.log());
         assertEquals("audio", itemRow(item)[1]);
-        assertEquals(List.of("audio.m4a", "card.mp4", "cover.jpg", "index.bin", "original.mp3"), layout(item));
+        assertEquals(List.of("audio.m4a", "card.mp4", "cover-thumb.jpg", "cover.jpg", "index.bin", "original.mp3"), layout(item));
         assertAudioLayout(cur(item));
 
         // the same item re-ingested from a Motion JPEG AVI: video item, the audio-item files are gone
@@ -510,7 +510,7 @@ class IngestPipelineTest extends IngestPipelineTestBase {
         job = run(q, Kind.UPLOAD, item);
         assertEquals(State.DONE, job.state(), job.log());
         assertEquals("audio", itemRow(item)[1]);
-        assertEquals(List.of("audio.m4a", "card.mp4", "cover.jpg", "index.bin", "original.m4a"), layout(item));
+        assertEquals(List.of("audio.m4a", "card.mp4", "cover-thumb.jpg", "cover.jpg", "index.bin", "original.m4a"), layout(item));
         assertAudioLayout(cur(item));
         assertNoLeftovers();
     }
@@ -758,6 +758,9 @@ class IngestPipelineTest extends IngestPipelineTestBase {
         assertFalse(after.equals(before));
         assertArrayEquals(stagedBytes, Files.readAllBytes(after.resolve(IngestPipeline.COVER)), "the staged cover");
         assertEquals(1200, javax.imageio.ImageIO.read(after.resolve(IngestPipeline.COVER).toFile()).getWidth());
+        java.awt.image.BufferedImage thumb = javax.imageio.ImageIO.read(after.resolve(CoverThumbs.FILE).toFile());
+        assertEquals(200, thumb.getWidth(), "the thumbnail is at most 200 px");
+        assertEquals(200, thumb.getHeight());
         assertFalse(Files.exists(pending), "applied: no longer waiting");
         assertTrue(Files.isSameFile(before.resolve("audio.m4a"), after.resolve("audio.m4a")));
         CardEncoderTest.checkSkipFrameCard(tools, after.resolve("card.mp4"), reference.encoding());
@@ -879,6 +882,13 @@ class IngestPipelineTest extends IngestPipelineTestBase {
         assertEquals(500, cover.getWidth());
         int rgb = cover.getRGB(250, 250);
         assertTrue(((rgb >> 16) & 0xFF) > 200 && ((rgb >> 8) & 0xFF) < 60, "the uploaded red image");
+        // the cover thumbnail (docs/library-and-ingest.md#cover-thumbnails) follows the new artwork
+        assertFalse(Files.exists(before.resolve(CoverThumbs.FILE)), "no cover before, so no thumbnail");
+        java.awt.image.BufferedImage thumb = javax.imageio.ImageIO.read(after.resolve(CoverThumbs.FILE).toFile());
+        assertEquals(200, thumb.getWidth());
+        assertEquals(200, thumb.getHeight());
+        int trgb = thumb.getRGB(100, 100);
+        assertTrue(((trgb >> 16) & 0xFF) > 200 && ((trgb >> 8) & 0xFF) < 60, "the thumbnail of the red image");
         assertFalse(java.util.Arrays.equals(oldPicture, cardPicture(after.resolve("card.mp4"), "new")),
                 "the card shows the new artwork");
         assertSameAvcC("replaced artwork", audio, false);
@@ -1266,10 +1276,13 @@ class IngestPipelineTest extends IngestPipelineTestBase {
         Path itemDir = IngestPipeline.itemDir(data, item);
         assertEquals(itemDir.resolve("v2"), cur(item));
         assertAudioLayout(cur(item));
-        assertEquals(List.of("audio.m4a", "card.mp4", "cover.jpg", "index.bin", "original.audio.mka"), layout(item));
+        assertEquals(List.of("audio.m4a", "card.mp4", "cover-thumb.jpg", "cover.jpg", "index.bin", "original.audio.mka"), layout(item));
         java.awt.image.BufferedImage cover = CardRenderer.readImage(cur(item).resolve("cover.jpg"));
         assertEquals(640, cover.getWidth(), "the still frame is the cover");
         assertTrue(job.log().contains("cover: the still frame at 2.000 s"), job.log());
+        java.awt.image.BufferedImage thumb = CardRenderer.readImage(cur(item).resolve(CoverThumbs.FILE));
+        assertEquals(200, thumb.getWidth(), "the cover's thumbnail");
+        byte[] audioThumb = Files.readAllBytes(cur(item).resolve(CoverThumbs.FILE));
         assertKeptOnly(item, "original.audio.mka", "aac/matroska,webm", null);
         assertEquals(List.of("audio"), streamTypes(itemDir.resolve("original.audio.mka")), "only the audio is kept");
         assertTrue(Files.exists(itemDir.resolve("v1").resolve("mezz.mp4")), "the video version, kept for undo");
@@ -1315,6 +1328,8 @@ class IngestPipelineTest extends IngestPipelineTestBase {
         assertEquals("audio", audio.mediaType());
         assertNotNull(audio.stillImage());
         assertAudioLayout(cur(item));
+        assertArrayEquals(audioThumb, Files.readAllBytes(cur(item).resolve(CoverThumbs.FILE)),
+                "undo brings back the version's cover thumbnail with its cover");
     }
 
     /**
@@ -1338,7 +1353,7 @@ class IngestPipelineTest extends IngestPipelineTestBase {
         Path itemDir = IngestPipeline.itemDir(data, item);
         assertEquals(itemDir.resolve("v1"), cur(item));
         assertAudioLayout(cur(item));
-        assertEquals(List.of("audio.m4a", "card.mp4", "cover.jpg", "index.bin", "original.audio.mka"), layout(item));
+        assertEquals(List.of("audio.m4a", "card.mp4", "cover-thumb.jpg", "cover.jpg", "index.bin", "original.audio.mka"), layout(item));
         assertEquals(List.of("audio"), streamTypes(itemDir.resolve("original.audio.mka")));
         assertEquals(List.of("original.audio.mka", "v1"), files(itemDir));
         assertNoLeftovers();

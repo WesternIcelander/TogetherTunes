@@ -43,6 +43,7 @@ import { draggable, dropZone } from "./dnd.js";
 import { draggedKeys, libraryAccepts, moveIsNoop, playlistDrop, type DragPayload, type LibraryTarget } from "./dragdrop.js";
 import { dropFiles, dropFilesInLibrary } from "./filedrop.js";
 import { contentScrollTop, formatDuration, h, icon, scrollContentTo } from "./dom.js";
+import { rowCoverFile } from "./coverurl.js";
 import { coverNoneClass } from "./icons.js";
 import { ariaSort, canReorder, COLUMN_LABELS, DEFAULT_SORT, nextSort, parseSort, serializeSort, sortableColumns,
   sortArrow, sortParams, sortRows, sortStorageKey, type SortColumn, type SortState } from "./listsort.js";
@@ -209,14 +210,16 @@ function dateText(ms: number | undefined): string {
 }
 
 /**
- * An item's cover: its cover.jpg, a placeholder while there is none (or it fails to load): the item's
+ * An item's cover: its small thumbnail (`cover-thumb.jpg`; the full cover.jpg for a playlist's header,
+ * which is shown large), a placeholder while there is none (or it fails to load): the item's
  * media type's picture, or the music one for a playlist's header (`playlist`).
  */
 function coverCell(item: ItemSummary, className = "cover row-cover", id?: string, playlist = false): HTMLElement {
   const none = (): HTMLElement => h("div", { class: className + " " + coverNoneClass(playlist ? undefined : item.mediaType),
     "aria-hidden": "true", id });
   if (item.status !== "ready") return none();
-  const img = h("img", { class: className, src: mediaPath(item.id, "cover.jpg"), alt: "", loading: "lazy", id });
+  const img = h("img", { class: className, src: mediaPath(item.id, rowCoverFile(playlist)), alt: "",
+    loading: "lazy", id });
   img.addEventListener("error", () => img.replaceWith(none()));
   return img;
 }

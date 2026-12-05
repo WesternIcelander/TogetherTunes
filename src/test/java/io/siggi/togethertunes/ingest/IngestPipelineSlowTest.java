@@ -169,7 +169,7 @@ class IngestPipelineSlowTest extends IngestPipelineTestBase {
         assertTrue(audioJob.log().contains("re-encoding for 1080p30-6000k-v3 (was 720p30-3000k-v3, preset veryfast) from the original original.flac"),
                 audioJob.log());
         assertTrue(audioJob.log().contains("step: loudnorm pass 1"), audioJob.log());
-        assertEquals(List.of("audio.m4a", "card.mp4", "cover.jpg", "index.bin", "original.flac"), layout(audioItem));
+        assertEquals(List.of("audio.m4a", "card.mp4", "cover-thumb.jpg", "cover.jpg", "index.bin", "original.flac"), layout(audioItem));
         assertArrayEquals(original, Files.readAllBytes(audioDir.resolve("original.flac")));
         assertArrayEquals(audioBefore, originalRow(audioItem), "same codec, web flag and gain");
         assertEquals("1080p30-6000k-v3", itemRow(audioItem)[3]);

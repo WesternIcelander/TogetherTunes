@@ -177,6 +177,21 @@ class ItemLinksApiTest {
         return json(r).getAsJsonObject("error").get("reason").getAsString();
     }
 
+    /** A linked item with a cover: its {@code coverUrl} and the thumbnail's {@code coverThumbUrl}, both versioned. */
+    @Test
+    void aLinkedItemsCoverComesWithItsThumbnail() throws Exception {
+        String song = item("audio");
+        String video = item("video");
+        Path cover = MediaVersions.versionDir(data, video, 0).resolve("cover.jpg");
+        Files.createDirectories(cover.getParent());
+        Files.writeString(cover, "x");
+        assertEquals(200, put(song, alice, "[{\"type\":\"music_video\",\"itemId\":\"" + video + "\"}]").statusCode());
+        JsonObject target = json(call("GET", "/api/items/" + song, null, null)).getAsJsonArray("links").get(0)
+                .getAsJsonObject().getAsJsonObject("item");
+        assertEquals("/media/" + video + "/v/0/cover.jpg", target.get("coverUrl").getAsString());
+        assertEquals("/media/" + video + "/v/0/cover-thumb.jpg", target.get("coverThumbUrl").getAsString());
+    }
+
     @Test
     void saveAndShowLinks() throws Exception {
         String song = item("audio");
@@ -199,6 +214,7 @@ class ItemLinksApiTest {
         assertEquals("ready", target.get("status").getAsString());
         assertEquals("uncategorized", target.get("mediaType").getAsString());
         assertFalse(target.has("coverUrl"), "no cover file: no coverUrl");
+        assertFalse(target.has("coverThumbUrl"), "no cover file: no thumbnail either");
         assertEquals(java.util.Set.of("id", "title", "artist", "status", "mediaType"), target.keySet(),
                 "nothing more than the summary (no adder, no libraries)");
         JsonObject ext = links.get(1).getAsJsonObject();

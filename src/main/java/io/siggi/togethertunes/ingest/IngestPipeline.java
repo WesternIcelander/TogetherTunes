@@ -173,6 +173,7 @@ public final class IngestPipeline implements IngestQueue.Handler {
     private volatile java.util.function.IntSupplier maxDurationSec;
     private final YoutubeService youtube;
     private final EncodePresets presets;
+    private final CoverThumbs thumbs;
     private volatile MediaVersions versions;
     private volatile OriginalCleaner cleaner;
     /**
@@ -206,6 +207,7 @@ public final class IngestPipeline implements IngestQueue.Handler {
                           int maxDurationSec, YoutubeService youtube, EncodePresets presets) {
         this.presets = Objects.requireNonNull(presets);
         this.tools = Objects.requireNonNull(tools);
+        this.thumbs = new CoverThumbs(tools);
         this.dataDir = Objects.requireNonNull(dataDir);
         this.items = Objects.requireNonNull(items);
         this.reference = () -> reference;
@@ -793,6 +795,7 @@ public final class IngestPipeline implements IngestQueue.Handler {
                 undoable, publishJson, System.currentTimeMillis());
         // an audio item has no video, so its files are as good as they get with any preset
         Long variantMs = audioOnlyMs;
+        thumbnail(work, log);
         int version = publish(work, itemDir, item.mediaVersion(), original == null ? null : original.file(),
                 v -> items.published(item.id(), video, durationUs / 1000, profile, preset, qualityEncode || !video,
                         lufs, kept, v, change, variantMs, CardEncoder.CARD_VERSION, cardFonts, cardText, normalized));
@@ -961,6 +964,7 @@ public final class IngestPipeline implements IngestQueue.Handler {
             long durationUs = IngestVerifier.audioDurationUs(index);
             IngestItems.VersionChange change = new IngestItems.VersionChange(videoVersion, true, publishJson,
                     System.currentTimeMillis());
+            thumbnail(work, log);
             int version = publish(work, itemDir, videoVersion, null, v -> items.published(item.id(), false,
                     durationUs / 1000, profile, preset, true, lufs, original, v, change, null,
                     CardEncoder.CARD_VERSION, cardFonts, cardText, null));
@@ -1249,6 +1253,7 @@ public final class IngestPipeline implements IngestQueue.Handler {
         X264Preset usedPreset = preset;
         Originals.Original keptOriginal = kept;
         Long variantMs = audioOnlyMs;
+        thumbnail(work, log);
         int version = publish(work, itemDir, item.mediaVersion(), kept.file(),
                 v -> items.published(item.id(), true, durationMs, profile, usedPreset, item.encodeQuality(), lufs,
                         keptOriginal, v, change, variantMs, null, null, normalize));
@@ -1319,6 +1324,7 @@ public final class IngestPipeline implements IngestQueue.Handler {
         X264Preset preset = item.encodePreset() == null ? X264Preset.REFERENCE : X264Preset.byId(item.encodePreset());
         X264Preset usedPreset = preset == null ? X264Preset.REFERENCE : preset;
         Long variantMs = audioOnlyMs;
+        thumbnail(work, log);
         int version = publish(work, itemDir, item.mediaVersion(), kept.file(),
                 v -> items.published(item.id(), true, durationMs, profile, usedPreset, item.encodeQuality(),
                         item.loudnessLufs(), kept, v, change, variantMs));
@@ -1504,6 +1510,7 @@ public final class IngestPipeline implements IngestQueue.Handler {
         Originals.Original keptOriginal = kept;
         Long variantMs = audioOnlyMs;
         long publishedMs = durationMs;
+        thumbnail(work, log);
         int version = publish(work, itemDir, item.mediaVersion(), kept.file(),
                 v -> items.published(item.id(), true, publishedMs, profile, usedPreset, item.encodeQuality(), lufs,
                         keptOriginal, v, change, variantMs, null, null, normalize));
@@ -1599,6 +1606,7 @@ public final class IngestPipeline implements IngestQueue.Handler {
 
         step(log, "publish");
         boolean hadOld = MediaVersions.exists(itemDir, item.mediaVersion());
+        thumbnail(work, log);
         int version = publish(work, itemDir, item.mediaVersion(), null,
                 v -> items.cardRemade(item.id(), item.mediaVersion(), v, CardEncoder.CARD_VERSION, cardFonts, cardText, hadOld,
                         System.currentTimeMillis()));
@@ -2079,6 +2087,21 @@ public final class IngestPipeline implements IngestQueue.Handler {
             }
         }
         return null;
+    }
+
+    /**
+     * Makes {@code work}'s cover thumbnail ({@link CoverThumbs}) from its {@code cover.jpg} just
+     * before it is published; one carried over from the current version is made again (the cover
+     * may have been replaced). A failure is logged and never fails the job.
+     */
+    private void thumbnail(Path work, JobLog log) throws InterruptedException {
+        try {
+            Files.deleteIfExists(work.resolve(CoverThumbs.FILE));
+        } catch (IOException e) {
+            log.append("[ingest] no cover thumbnail: " + e.getMessage());
+            return;
+        }
+        thumbs.make(work, log);
     }
 
     // ------------------------------------------------------------------ publish

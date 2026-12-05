@@ -893,7 +893,8 @@ class DtoIpLeakTest {
         produced.add(new Items.PinView(1_700_000_000_000L)); // the item page's pin (not who pinned it)
         // the item page's linked media: a linked item's summary and an external link
         produced.add(new io.siggi.togethertunes.library.ItemLinks.Link("l1", "music_video",
-                new io.siggi.togethertunes.library.ItemLinks.Target("i1", "Song", "Artist", null, "ready", "music_video"),
+                new io.siggi.togethertunes.library.ItemLinks.Target("i1", "Song", "Artist",
+                        "/media/i1/v/1/cover.jpg", "/media/i1/v/1/cover-thumb.jpg", "ready", "music_video"),
                 null, null));
         produced.add(new io.siggi.togethertunes.library.ItemLinks.Link("l2", "external", null, "https://a.example/", "A"));
         // GET /api/library/shows: the library's entries grouped by show and season

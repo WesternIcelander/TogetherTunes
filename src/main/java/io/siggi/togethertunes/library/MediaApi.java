@@ -14,6 +14,8 @@ import io.siggi.togethertunes.http.RateLimiter;
 import io.siggi.togethertunes.http.Request;
 import io.siggi.togethertunes.http.Response;
 import io.siggi.togethertunes.http.Router;
+import io.siggi.togethertunes.ingest.CoverThumbs;
+import io.siggi.togethertunes.ingest.IngestPipeline;
 import io.siggi.togethertunes.ingest.MediaVersions;
 import io.siggi.togethertunes.ingest.OriginalCleaner;
 import io.siggi.togethertunes.rooms.GuestMediaAccess;
@@ -38,7 +40,11 @@ import java.util.regex.Pattern;
  * {@code audio-only.m4a} (a video's audio-only file, for audio-only rooms), {@code mezz.mp4}, {@code original} (the kept original of an audio upload,
  * {@code items.original_file}; the originals of video and YouTube items only feed re-encodes and
  * are never served, nor is an original whose personal data couldn't be removed, or an {@code .m4a}
- * one not cleaned yet, {@link OriginalCleaner#served}) and {@code cover.jpg}.
+ * one not cleaned yet, {@link OriginalCleaner#served}), {@code cover.jpg} and {@code cover-thumb.jpg}
+ * (the cover's thumbnail for covers shown small, {@link CoverThumbs}: made on first request for a
+ * version from before thumbnails; if it can't be made, the full cover is served in its place, with
+ * {@code Cache-Control: private, no-cache} even on a versioned URL, so a later request gets the
+ * thumbnail).
  *
  * <p><b>Versions</b> ({@code ingest.MediaVersions}). {@code GET /media/{itemId}/v/{N}/{file}}
  * serves version {@code N} of the item's files, as long as it still exists (an old version is kept
@@ -54,7 +60,7 @@ import java.util.regex.Pattern;
  *       (Range, {@code ETag}, {@code Last-Modified}, {@code 304}); never
  *       {@code handleRequestWithFile} (see CLAUDE.md).</li>
  *   <li><b>Access</b>, decided once when the request starts (a response that is already streaming
- *       isn't cut off): {@code cover.jpg} for anyone (item metadata is visible by direct link). The
+ *       isn't cut off): {@code cover.jpg} and {@code cover-thumb.jpg} for anyone (item metadata is visible by direct link). The
  *       other files for logged-in users; for guests and anonymous visitors only while the item is
  *       the current or next entry of a room they are in ({@link GuestMediaAccess}: one of their
  *       sockets joined it; an anonymous visitor is recognised by its IP key), else
@@ -104,7 +110,8 @@ public final class MediaApi {
             "audio.m4a", "audio/mp4",
             AUDIO_ONLY, "audio/mp4",
             "mezz.mp4", "video/mp4",
-            "cover.jpg", "image/jpeg");
+            "cover.jpg", "image/jpeg",
+            CoverThumbs.FILE, "image/jpeg");
 
     /** The original's content type by its extension ({@code ingest.Originals#extension}). */
     private static final Map<String, String> ORIGINAL_TYPES = Map.ofEntries(
@@ -141,6 +148,7 @@ public final class MediaApi {
     private final Clock clock;
     private final RateLimiter views;
     private final MediaUrlSigner signer;
+    private volatile CoverThumbs thumbs = new CoverThumbs(null);
 
     /** With a random signing key (signed URLs work only in this process; tests). */
     public MediaApi(Database db, DataDir dataDir, GuestMediaAccess access) {
@@ -162,6 +170,12 @@ public final class MediaApi {
         this.views = new RateLimiter("views", 1, VIEW_INTERVAL_MS, clock);
     }
 
+    /** Makes missing cover thumbnails on demand (without it, the full cover is served in their place). */
+    public MediaApi thumbs(CoverThumbs thumbs) {
+        this.thumbs = Objects.requireNonNull(thumbs);
+        return this;
+    }
+
     public void register(Router router) {
         router.get("/media/{id}/{file}", this::handle);
         router.get("/media/{id}/v/{version}/{file}", this::handle);
@@ -177,7 +191,8 @@ public final class MediaApi {
     public static final int SIGNED_TTL_MAX = 24 * 3600;
 
     /** The files a signed URL set may list, in this order ({@code original} only when it is served). */
-    private static final List<String> SIGNED_FILES = List.of("audio.m4a", AUDIO_ONLY, "mezz.mp4", "cover.jpg");
+    private static final List<String> SIGNED_FILES = List.of("audio.m4a", AUDIO_ONLY, "mezz.mp4", "cover.jpg",
+            CoverThumbs.FILE);
 
     /**
      * {@code POST /api/items/{id}/media-urls} (body {@code {ttlSeconds?}}, optional): signed URLs
@@ -229,8 +244,11 @@ public final class MediaApi {
         String sig = signer.sign(user.sessionId(), itemId, version, expiresAt);
         Path versionDir = MediaVersions.versionDir(mediaDir.resolve(itemId), version);
         Map<String, String> files = new LinkedHashMap<>();
+        boolean hasCover = Files.isRegularFile(versionDir.resolve(IngestPipeline.COVER), LinkOption.NOFOLLOW_LINKS);
         for (String name : SIGNED_FILES) {
-            if (Files.isRegularFile(versionDir.resolve(name), LinkOption.NOFOLLOW_LINKS)) {
+            // the thumbnail is listed with the cover (it is made on first request, or the cover is served)
+            if (name.equals(CoverThumbs.FILE) ? hasCover
+                    : Files.isRegularFile(versionDir.resolve(name), LinkOption.NOFOLLOW_LINKS)) {
                 files.put(name, url(itemId, version, name) + "?sig=" + sig);
             }
         }
@@ -378,19 +396,34 @@ public final class MediaApi {
         Path dir = name.equals(ORIGINAL) ? itemDir
                 : MediaVersions.versionDir(itemDir, versioned ? Integer.parseInt(versionParam) : located.version());
         Path file = dir.resolve(located.fileName());
+        boolean fallback = false;
+        if (name.equals(CoverThumbs.FILE) && !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+            Path cover = dir.resolve(IngestPipeline.COVER);
+            if (Files.isRegularFile(cover, LinkOption.NOFOLLOW_LINKS)) {
+                try {
+                    fallback = !thumbs.ensure(dir);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    fallback = true;
+                }
+                if (fallback) {
+                    file = cover;
+                }
+            }
+        }
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
             throw new HttpError(404, "file_not_found", versioned
                     ? "The item has no " + name + " file in version " + versionParam
                     : "The item has no " + name + " file");
         }
-        response.header("Cache-Control", versioned ? IMMUTABLE : "private, no-cache");
+        response.header("Cache-Control", versioned && !fallback ? IMMUTABLE : "private, no-cache");
         response.header("X-Content-Type-Options", "nosniff");
         response.raw().returnFile(file.toFile(), contentType(located.fileName()));
     }
 
     /** The access rule for {@code actor} (see the class comment). */
     boolean allowed(Actor actor, String clientIp, String itemId, String name) {
-        if (name.equals("cover.jpg") || actor instanceof Actor.User) {
+        if (name.equals("cover.jpg") || name.equals(CoverThumbs.FILE) || actor instanceof Actor.User) {
             return true;
         }
         return access.allowed(actor, clientIp, itemId);

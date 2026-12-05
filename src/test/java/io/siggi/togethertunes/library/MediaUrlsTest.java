@@ -220,7 +220,8 @@ class MediaUrlsTest {
         assertEquals(T0 + MediaApi.SIGNED_TTL_DEFAULT * 1000L, out.get("expiresAt").getAsLong());
         assertEquals(2, out.get("mediaVersion").getAsInt());
         JsonObject files = out.getAsJsonObject("files");
-        assertEquals(java.util.Set.of("audio.m4a", "mezz.mp4", "cover.jpg"), files.keySet());
+        // the cover's thumbnail is listed with the cover (made on first request)
+        assertEquals(java.util.Set.of("audio.m4a", "mezz.mp4", "cover.jpg", "cover-thumb.jpg"), files.keySet());
         String mezzUrl = files.get("mezz.mp4").getAsString();
         assertTrue(mezzUrl.startsWith("/media/" + video + "/v/2/mezz.mp4?sig="), mezzUrl);
 

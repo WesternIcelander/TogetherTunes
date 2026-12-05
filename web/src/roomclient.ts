@@ -60,6 +60,8 @@ export interface RoomItem {
   /** `youtube` or `upload`: only a failed YouTube item can be retried. */
   source?: "youtube" | "upload" | string;
   coverUrl?: string;
+  /** The cover's small thumbnail (whenever `coverUrl` is given), for covers shown small. */
+  coverThumbUrl?: string;
   audioUrl?: string;
   videoUrl?: string;
   originalUrl?: string;

@@ -14,6 +14,7 @@
 // ytsearch.ts; the server enforces every rule.
 import { api, ApiError } from "./api.js";
 import { h, icon } from "./dom.js";
+import { rowCoverFile } from "./coverurl.js";
 import { coverNoneClass } from "./icons.js";
 import { doubleClickAction, doubleClickText, songMenuEntries } from "./interactions.js";
 import { itemPath, mediaPath, type ItemSummary, type Page } from "./media.js";
@@ -33,11 +34,11 @@ import { youtubeRows } from "./ytrows.js";
 import { canSearchYoutube, DROPDOWN_YOUTUBE_LIMIT, queuedText, youtubeErrorText, youtubeSearchPath,
   type YoutubeResult } from "./ytsearch.js";
 
-/** An item's cover in the dropdown: its cover.jpg, a placeholder while there is none (or it fails). */
+/** An item's cover in the dropdown: its small thumbnail, a placeholder while there is none (or it fails). */
 function cover(item: ItemSummary): HTMLElement {
   const none = (): HTMLElement => h("div", { class: "cover search-drop-cover " + coverNoneClass(item.mediaType), "aria-hidden": "true" });
   if (item.status !== "ready") return none();
-  const img = h("img", { class: "cover search-drop-cover", src: mediaPath(item.id, "cover.jpg"), alt: "", loading: "lazy" });
+  const img = h("img", { class: "cover search-drop-cover", src: mediaPath(item.id, rowCoverFile(false)), alt: "", loading: "lazy" });
   img.addEventListener("error", () => img.replaceWith(none()));
   return img;
 }

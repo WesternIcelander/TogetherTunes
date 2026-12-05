@@ -593,5 +593,76 @@ class MediaApiTest {
         assertEquals("audio/mp4", MediaApi.contentType("audio.m4a"));
         assertEquals("video/mp4", MediaApi.contentType("mezz.mp4"));
         assertEquals("image/jpeg", MediaApi.contentType("cover.jpg"));
+        assertEquals("image/jpeg", MediaApi.contentType("cover-thumb.jpg"));
+    }
+
+    /** ffmpeg from PATH, or the test is skipped. */
+    private static io.siggi.togethertunes.ingest.Tools ffmpeg() {
+        for (String d : System.getenv().getOrDefault("PATH", "").split(java.io.File.pathSeparator)) {
+            Path p = Path.of(d).resolve("ffmpeg");
+            if (Files.isExecutable(p)) {
+                return new io.siggi.togethertunes.ingest.Tools(p.toString(), null);
+            }
+        }
+        org.junit.jupiter.api.Assumptions.assumeTrue(false, "ffmpeg not on PATH");
+        return null;
+    }
+
+    private static byte[] jpeg(int w, int h) throws Exception {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(img, "jpg", out);
+        return out.toByteArray();
+    }
+
+    /**
+     * {@code cover-thumb.jpg} (docs/library-and-ingest.md#cover-thumbnails): allowed like the cover,
+     * served when it is there, made on first request for a version without one, and the full cover
+     * (revalidated, not immutable) when it can't be made; 404 without a cover.
+     */
+    @Test
+    void coverThumbnailsAreServedMadeOnDemandOrFallBackToTheCover() throws Exception {
+        api.thumbs(new io.siggi.togethertunes.ingest.CoverThumbs(ffmpeg()));
+        // there already: served as it is, to anyone (like the cover)
+        String made = item("audio", "ready", null);
+        write(made, "cover.jpg", 100);
+        byte[] thumb = write(made, "cover-thumb.jpg", 50);
+        HttpResponse<byte[]> r = get(MediaApi.url(made, 0, "cover-thumb.jpg"), null);
+        assertEquals(200, r.statusCode());
+        assertEquals("image/jpeg", header(r, "Content-Type"));
+        assertEquals(MediaApi.IMMUTABLE, header(r, "Cache-Control"));
+        assertArrayEquals(thumb, r.body());
+        assertTrue(api.allowed(Actor.ANONYMOUS, "10.9.9.9", made, "cover-thumb.jpg"));
+
+        // a version from before thumbnails: made on the first request
+        String old = item("audio", "ready", null);
+        Path oldDir = media.resolve(old);
+        Files.createDirectories(oldDir);
+        Files.write(oldDir.resolve("cover.jpg"), jpeg(1000, 500));
+        HttpResponse<byte[]> made1 = get("/media/" + old + "/cover-thumb.jpg", alice);
+        assertEquals(200, made1.statusCode());
+        assertEquals("private, no-cache", header(made1, "Cache-Control"));
+        java.awt.image.BufferedImage img = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(made1.body()));
+        assertEquals(200, img.getWidth());
+        assertEquals(100, img.getHeight());
+        assertTrue(Files.isRegularFile(oldDir.resolve("cover-thumb.jpg")), "kept for the next request");
+        assertEquals(MediaApi.IMMUTABLE, header(get(MediaApi.url(old, 0, "cover-thumb.jpg"), null), "Cache-Control"));
+
+        // can't be made: the full cover, revalidated so a later thumbnail replaces it
+        String broken = item("audio", "ready", null);
+        byte[] cover = write(broken, "cover.jpg", 300);
+        HttpResponse<byte[]> fallback = get(MediaApi.url(broken, 0, "cover-thumb.jpg"), null);
+        assertEquals(200, fallback.statusCode());
+        assertEquals("image/jpeg", header(fallback, "Content-Type"));
+        assertEquals("private, no-cache", header(fallback, "Cache-Control"));
+        assertArrayEquals(cover, fallback.body());
+        assertFalse(Files.exists(media.resolve(broken).resolve("cover-thumb.jpg")));
+
+        // no cover: no thumbnail
+        String none = item("audio", "ready", null);
+        write(none, "audio.m4a", 100);
+        HttpResponse<byte[]> missing = get("/media/" + none + "/cover-thumb.jpg", alice);
+        assertEquals(404, missing.statusCode());
+        assertEquals("file_not_found", code(missing));
     }
 }

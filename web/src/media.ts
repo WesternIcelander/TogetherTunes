@@ -109,7 +109,7 @@ export function itemPath(id: string): string {
  * which stays the same file after a re-encode publishes a newer version, so a play that started on
  * it can finish on it; without, the current version's file (revalidated on every use).
  */
-export function mediaPath(id: string, file: "audio.m4a" | "mezz.mp4" | "original" | "cover.jpg",
+export function mediaPath(id: string, file: "audio.m4a" | "mezz.mp4" | "original" | "cover.jpg" | "cover-thumb.jpg",
   version?: number): string {
   return "/media/" + encodeURIComponent(id) + "/" + (version !== undefined && file !== "original" ? "v/" + String(version) + "/" : "") + file;
 }

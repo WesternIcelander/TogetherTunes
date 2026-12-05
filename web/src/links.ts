@@ -21,6 +21,7 @@ export interface LinkTarget {
   title: string;
   artist?: string;
   coverUrl?: string;
+  coverThumbUrl?: string;
   status: string;
   mediaType: string;
 }

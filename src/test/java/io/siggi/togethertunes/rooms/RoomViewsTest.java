@@ -67,6 +67,7 @@ class RoomViewsTest {
         assertEquals("/media/" + ID + "/v/4/mezz.mp4", o.get("videoUrl").getAsString());
         assertEquals("/media/" + ID + "/v/4/audio.m4a", o.get("audioUrl").getAsString());
         assertEquals("/media/" + ID + "/v/4/cover.jpg", o.get("coverUrl").getAsString());
+        assertEquals("/media/" + ID + "/v/4/cover-thumb.jpg", o.get("coverThumbUrl").getAsString());
     }
 
     /** An item without a {@code cover.jpg} (e.g. an upload with no picture) gets no {@code coverUrl}. */
@@ -76,6 +77,7 @@ class RoomViewsTest {
                 false, null, 3, null, false);
         JsonObject o = RoomViews.item(new RoomViews.Lookup(Map.of(ID, row), Map.of()), ID);
         assertFalse(o.has("coverUrl"));
+        assertFalse(o.has("coverThumbUrl"));
         assertEquals("/media/" + ID + "/v/3/audio.m4a", o.get("audioUrl").getAsString());
     }
 

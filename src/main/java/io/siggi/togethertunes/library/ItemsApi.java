@@ -43,7 +43,7 @@ import java.util.Set;
  *       "isrc"?, "date"?, "genre"?, "copyright"?, "label"?, "barcode"?, "durationMs"?, "source",
  *       "youtubeId"?, "status", "presentAsAudio", "mediaType", "show"?: {"name", "season"?, "episode"},
  *       "addedAt", "error"?, "mediaVersion", "hasCover", "you": {"inLibrary", "canEdit", "canPurge", "canRetry", "canPin", "canDeleteRecord"}, "pinned"?: {"pinnedAt"},
- *       "undo"?: {"changedAt"}, "links": [{"id", "type", "item"?: {"id", "title", "artist"?, "coverUrl"?,
+ *       "undo"?: {"changedAt"}, "links": [{"id", "type", "item"?: {"id", "title", "artist"?, "coverUrl"?, "coverThumbUrl"?,
  *       "status", "mediaType"}, "url"?, "label"?}]}}. The song details ({@link SongDetails}) are left out when empty;
  *       {@code artists} only with two or more names. {@code hasCover}: the current version has a {@code cover.jpg}. {@code error} only for a failed item; {@code undo} only for callers
  *       who may edit the item, while a change can be undone. Nothing about who added the item or whose libraries it is in.

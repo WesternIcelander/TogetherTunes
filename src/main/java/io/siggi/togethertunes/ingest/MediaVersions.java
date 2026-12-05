@@ -71,7 +71,7 @@ public final class MediaVersions implements AutoCloseable {
 
     /** The files of one encode; version 0's are deleted by these names. */
     public static final List<String> ENCODE_FILES = List.of(IngestPipeline.MEZZ, IngestPipeline.AUDIO,
-            IngestPipeline.CARD, IngestPipeline.COVER, SampleIndex.FILE_NAME);
+            IngestPipeline.CARD, IngestPipeline.COVER, CoverThumbs.FILE, SampleIndex.FILE_NAME);
 
     /** How long after the end of a play that started just before the switch an old version is kept. */
     public static final Duration GRACE = Duration.ofMinutes(5);
