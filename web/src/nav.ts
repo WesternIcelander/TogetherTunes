@@ -14,6 +14,7 @@
 import type { ActorRef } from "./actor.js";
 import type { IngestStatus } from "./jobtext.js";
 import type { RoomMode, RoomState } from "./roomclient.js";
+import type { DeviceList } from "./devices.js";
 
 /** Handles a navigation in place; returns false to leave it to the browser. */
 export type Navigator = (href: string, replace: boolean) => boolean;
@@ -225,6 +226,18 @@ export interface ShellRoom {
    * as it, without stopping playback (the player keeps following the timeline meanwhile).
    */
   reidentify(): Promise<void>;
+  /**
+   * The person's devices as this window sees them (play on several devices, the `devices` message);
+   * undefined for an anonymous visitor or before the socket said.
+   */
+  devices?(): DeviceList | undefined;
+  /** Takes the sound to this window inside a click, as "Move player here" does. */
+  takeSound?(): void;
+  /**
+   * The browser's picker for a speaker or TV on the element that plays here ("Play on a speaker or
+   * TV…"), when there is one (devices.ts `playbackTarget`); opening it must happen inside a click.
+   */
+  playbackTarget?(): (() => void) | undefined;
 }
 
 /** What the desktop frame (frame.ts) offers to views. */

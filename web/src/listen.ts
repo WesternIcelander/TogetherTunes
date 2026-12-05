@@ -663,6 +663,27 @@ export class ListenPlayer {
     return loadsMedia(this.#holder) && !this.#needsRestore && this.#audible();
   }
 
+  /**
+   * The element that plays the current entry in this window (play on several devices: "Play on a speaker
+   * or TV…" opens the browser's picker on it), undefined while another window plays or nothing does.
+   */
+  get playingElement(): HTMLMediaElement | undefined {
+    return loadsMedia(this.#holder) ? this.#active?.el : undefined;
+  }
+
+  /**
+   * Takes the sound here inside a click, as the overlay's "Move player here" does (the devices list's
+   * row of this browser while another of its windows, or another device, plays): `sound.claim`, load the
+   * current entry and the usual unlock in the same gesture.
+   */
+  takeSound(): void {
+    if (this.#holder === "here") {
+      this.unlock();
+      return;
+    }
+    this.#overlayClick();
+  }
+
   /** Which window of the same person plays (soundwindow.ts). */
   get soundHolder(): SoundHolder {
     return this.#holder;

@@ -17,7 +17,9 @@ import { setUpAvatarSection } from "./avatarui.js";
 import { button, formatTime, h } from "./dom.js";
 import { canRevoke, DEFAULT_EXPIRY_HOURS, EXPIRY_OPTIONS, inviteBody, inviteStatusText, type CreatedInvite,
   type Invite } from "./invites.js";
-import { rememberPlaying, viewScope } from "./nav.js";
+import { currentRoom, rememberPlaying, viewScope } from "./nav.js";
+import { deviceNameBody, thisDeviceName } from "./devices.js";
+import { soundDeviceId } from "./roomclient.js";
 import { copyField, secretField } from "./outputspanel.js";
 import { canCreate, importTokenBody, importUrl, lastUsedText, serverAddress, type CreatedImportToken,
   type ImportToken } from "./importtokens.js";
@@ -347,6 +349,34 @@ async function setUpPrefs(): Promise<void> {
   }
 }
 
+// ------------------------------------------------------------------ this device
+
+/**
+ * Settings → This device (play on several devices): this browser's name in the devices list, saved with
+ * `PUT /api/me/devices/{deviceId}`; every open window's list follows (the server sends `devices`). The
+ * field starts with the name the list has now (the room playing here knows it).
+ */
+function setUpThisDevice(): void {
+  const form = element<HTMLFormElement>("device-form");
+  const input = element<HTMLInputElement>("device-name");
+  const status = element("device-status");
+  const error = element("device-error");
+  input.value = thisDeviceName(currentRoom()?.devices?.());
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    status.textContent = "Saving…";
+    error.textContent = "";
+    const body = deviceNameBody(input.value);
+    api<{ name?: string }>("PUT", "/api/me/devices/" + encodeURIComponent(soundDeviceId()), body).then((r) => {
+      input.value = r.name ?? "";
+      status.textContent = "Saved.";
+    }).catch((e: unknown) => {
+      status.textContent = "";
+      error.textContent = message(e);
+    });
+  }, { signal: VIEW.signal });
+}
+
 // ------------------------------------------------------------------ account
 
 async function loadAccountTab(): Promise<void> {
@@ -563,6 +593,7 @@ async function start(): Promise<void> {
   setUpAvatarSection(element("avatar-section"), me, VIEW.signal);
   setUpDelete(me);
   setUpImportTokens();
+  setUpThisDevice();
 
   const profile = element<HTMLFormElement>("profile-form");
   onSubmit(profile, element("profile-error"), async () => {

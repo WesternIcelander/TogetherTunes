@@ -45,7 +45,7 @@ import { button, formatBytes, formatDuration, h, setIcon } from "./dom.js";
 import { itemPath, statusBadge, type ItemSummary, type Page } from "./media.js";
 import { lookupText } from "./jobtext.js";
 import {
-  positionAt, RoomConnection, soundWindowId, type CurrentEntry, type NewRequest, type RoomState, type Timeline,
+  positionAt, RoomConnection, soundDeviceId, soundWindowId, type CurrentEntry, type NewRequest, type RoomState, type Timeline,
 } from "./roomclient.js";
 import {
   checkPasswordChange, element, here, loadMe, LOGIN_PAGE, message, onReady, renderNav, withNext, type Me,
@@ -54,6 +54,7 @@ import { Upload, type UploadProgress } from "./uploads.js";
 import { attachRoom, pageSignal, rememberPlaying, viewStart, type RoomHandle } from "./nav.js";
 import { shouldJoin } from "./alone.js";
 import { OutputsPanel } from "./outputspanel.js";
+import { playbackTarget, type PlaybackTargetElement } from "./devices.js";
 import { HolderMuteReport, initialSoundHolder, soundHolderOnIdentity, soundHolderOnMessage, type SoundHolder } from "./soundwindow.js";
 import { previewDuck } from "./volume.js";
 import { roomSearchButtons, roomSearchHeading, RoomSearchResults, roomYoutubeErrorText, roomYoutubeSearchPath,
@@ -931,7 +932,34 @@ function createShell(): RoomHandle {
     },
     playerContainer: () => document.getElementById("room-player") ?? undefined,
     reidentify,
+    devices: () => conn.devices,
+    takeSound: () => {
+      if (mode === "listen") player?.takeSound();
+    },
+    playbackTarget: openPlaybackTarget,
   });
+}
+
+/**
+ * "Play on a speaker or TV…" in the devices list: the browser's picker on the element that plays here
+ * (devices.ts `playbackTarget`: Safari's, else the Remote Playback API's), or undefined when there is
+ * none (another window plays, nothing plays, the player plays through Web Audio, no such API).
+ */
+function openPlaybackTarget(): (() => void) | undefined {
+  const el = mode === "listen" && kickedText === undefined ? player?.playingElement : undefined;
+  const kind = playbackTarget(el as PlaybackTargetElement | undefined, el !== undefined, player?.sound.webAudio === true);
+  if (kind === undefined || el === undefined) return undefined;
+  return () => {
+    try {
+      if (kind === "webkit") (el as unknown as { webkitShowPlaybackTargetPicker(): void }).webkitShowPlaybackTargetPicker();
+      else {
+        const remote = (el as unknown as { remote: { prompt: () => Promise<void> } }).remote;
+        remote.prompt().catch((e: unknown) => recordEvent("devices", { playbackTarget: String(e) }));
+      }
+    } catch (e) {
+      recordEvent("devices", { playbackTarget: String(e) });
+    }
+  };
 }
 
 /**
@@ -1087,6 +1115,7 @@ async function start(): Promise<void> {
   element("room-status").textContent = "Connecting…";
 
   const windowId = soundWindowId();
+  const deviceId = soundDeviceId();
   soundHolder = initialSoundHolder(windowId);
   player?.setSoundHolder(soundHolder);
   conn = new RoomConnection(room.id, mode, {
@@ -1123,6 +1152,7 @@ async function start(): Promise<void> {
       if (actor === undefined) muteReport.sound(false, listenerMuted); // anonymous: no sound holding
       player?.setSoundHolder(soundHolder);
       renderIdentity();
+      shell?.update(); // the devices list goes for an anonymous socket
     },
     chooseGuestName: (generated) => askGuestName(generated),
     time: (t0, ts, t1) => clock?.reply(t0, ts, t1),
@@ -1134,7 +1164,11 @@ async function start(): Promise<void> {
     },
     // Another window of the person mutes or unmutes this one (the holder): as the mute button does.
     soundMute: (muted) => shell?.setMuted(muted),
-  }, windowId);
+    // Play on several devices: the devices list (the player bar's devices button) follows.
+    devices: () => shell?.update(),
+  }, windowId, deviceId);
+  // The focused window is the one `sound.activate` picks for this browser.
+  window.addEventListener("focus", () => conn.focusWindow(), { signal: ROOM_SIGNAL });
   const c = new ClockSync((t0) => conn.sendTime(t0));
   clock = c;
   // A better clock estimate moves the target: correct at once instead of at the next tick.

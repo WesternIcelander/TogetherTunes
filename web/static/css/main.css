@@ -1409,6 +1409,76 @@ body.now-view-open .app-video .room-player video[hidden] {
   bottom: 3.5rem;
 }
 
+.pb-right button.icon[hidden],
+.m-np-buttons button[hidden] {
+  display: none;
+}
+
+/* The devices list (play on several devices, frame.ts #drawDevices): the checkbox at the top, the
+   browser's speaker / TV picker, then one checkbox-like row per device with a check or a dash. */
+.devices-menu {
+  min-width: 16rem;
+  max-width: min(22rem, calc(100vw - 2rem));
+}
+
+.devices-menu .devices-multi {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.devices-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid rgba(128, 128, 128, 0.35);
+  padding-top: 0.25rem;
+}
+
+.devices-list .device-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.35rem 0.4rem;
+  background: none;
+  border: none;
+  border-radius: 0.35rem;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.devices-list .device-row:hover {
+  background: rgba(128, 128, 128, 0.15);
+}
+
+.devices-list .device-row[aria-disabled="true"] {
+  cursor: default;
+}
+
+.device-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.device-name,
+.device-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.device-mark {
+  flex: none;
+  width: 1.25rem;
+  text-align: center;
+  font-weight: bold;
+  color: var(--accent, currentColor);
+}
+
 /* The middle lists (libview.ts). */
 .list-head {
   display: flex;
@@ -2485,6 +2555,24 @@ table.songs tbody tr {
     padding: 0.6rem 0.4rem;
   }
 
+  /* The devices list opened from the Now Playing player: a sheet at the bottom, like the ⋯ menu. */
+  body > #pb-devices-menu {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-width: none;
+    z-index: var(--z-menu);
+    border-radius: 0.75rem 0.75rem 0 0;
+    padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+  }
+
+  body > #pb-devices-menu .device-row,
+  body > #pb-devices-menu > label,
+  body > #pb-devices-menu > button {
+    padding: 0.6rem 0.4rem;
+  }
+
   /* The request parts (quick output buttons, Request Link, Join as guest / the guest's name, a visitor's search
      and uploads, the RTMP viewer URL) directly under the video in the room view, above its queue. */
   .rv-columns > .rv-request {
@@ -2597,6 +2685,7 @@ table.songs tbody tr {
   .player-bar #pb-prev,
   .player-bar #pb-next,
   .player-bar #pb-volume,
+  .player-bar #pb-devices,
   .player-bar #pb-mute {
     display: none;
   }
@@ -3570,6 +3659,11 @@ input.link-code {
 .ic-room {
   -webkit-mask-image: url("/img/icons/room.svg");
   mask-image: url("/img/icons/room.svg");
+}
+
+.ic-device-selector {
+  -webkit-mask-image: url("/img/icons/device-selector.svg");
+  mask-image: url("/img/icons/device-selector.svg");
 }
 
 .ic-search {

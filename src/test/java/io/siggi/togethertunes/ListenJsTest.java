@@ -75,6 +75,48 @@ class ListenJsTest {
         }
     }
 
+    /**
+     * Play on several devices (docs/ui.md): the list's rules ({@code devices.test.mjs}: rows, names,
+     * check and dash, what a click sends), and the wiring: the join carries the browser's device id
+     * (localStorage {@code tt.deviceId}) and {@code deviceKind}, {@code devices} is kept and redraws the
+     * frame, focus sends {@code sound.focus}, the frame's button and list (left of the mute button, and in
+     * the mobile Now Playing controls), this browser's row takes the sound as "Move player here" does, and
+     * Settings → This device saves the name.
+     */
+    @Test
+    void playOnSeveralDevicesRulesAndWiring() throws Exception {
+        NodeTests.run("devices.test.mjs", Map.of("DEVICES_JS", "web/js/devices.js"));
+        String client = read("web/js/roomclient.js");
+        for (String s : List.of("localStorage", "\"tt.deviceId\"", "m[\"deviceId\"]", "m[\"deviceKind\"] = \"web\"",
+                "case \"devices\"", "parseDevices(msg)", "\"sound.focus\"")) {
+            assertTrue(client.contains(s), s);
+        }
+        String room = read("web/js/room.js");
+        for (String s : List.of("soundDeviceId()", "devices: () => conn.devices", "player?.takeSound()",
+                "conn.focusWindow()", "webkitShowPlaybackTargetPicker()", "remote.prompt()", "playbackTarget(")) {
+            assertTrue(room.contains(s), s);
+        }
+        String player = read("web/js/listen.js");
+        assertTrue(player.contains("takeSound()"));
+        assertTrue(player.contains("get playingElement()"));
+        String frame = read("web/js/frame.js");
+        for (String s : List.of("deviceRows(list)", "deviceClick(list, id)", "room.takeSound?.()", "multiMessage(",
+                "\"aria-checked\"", "role: \"checkbox\"")) {
+            assertTrue(frame.contains(s), s);
+        }
+        String index = read("web/index.html");
+        int devices = index.indexOf("id=\"pb-devices\"");
+        assertTrue(devices > 0 && devices < index.indexOf("id=\"pb-mute\""), "the devices button is left of the mute button");
+        int npDevices = index.indexOf("id=\"np-devices\"");
+        assertTrue(npDevices > index.indexOf("id=\"np-next\""), "right of the Now Playing controls");
+        assertTrue(index.contains("ic-device-selector"));
+        assertTrue(index.contains("Play on several devices at once"));
+        assertTrue(index.contains("Play on a speaker or TV…"));
+        assertTrue(NodeTests.view("view-account").contains("id=\"device-name\""));
+        String account = read("web/js/account.js");
+        assertTrue(account.contains("\"/api/me/devices/\" + encodeURIComponent(soundDeviceId())"));
+    }
+
     @Test
     void audioHealthUnitTestsPass() throws Exception {
         NodeTests.run("audiohealth.test.mjs", Map.of("AUDIOHEALTH_JS", "web/js/audiohealth.js"));

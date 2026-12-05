@@ -14,6 +14,11 @@
 // `soundMute`); the holder reports its listener mute with `reportMuted()` (`sound.muted`), and the
 // other windows get it as `sound {holder: false, muted}`.
 //
+// Play on several devices (docs/ui.md "Play on several devices"): the join also carries this browser's
+// device id (`soundDeviceId`, kept in localStorage, so every window of the browser profile is one device)
+// and `deviceKind: "web"`; the server answers `devices` (the person's devices as this window sees them,
+// handed to `devices`), and `focusWindow()` sends `sound.focus` when the window gets focus.
+//
 // Identity: actions that need one (votes, requests, vote-skip) are refused from an anonymous socket
 // with `identity_required`. `request()` then creates the guest (`POST /api/me/guest`), redeems the
 // returned ticket on the open socket and retries once (see `ensureIdentity`).
@@ -22,6 +27,7 @@ import type { ActorRef } from "./actor.js";
 import { clientNow } from "./clocksync.js";
 import type { IngestStatus } from "./jobtext.js";
 import { applyOutputStatus } from "./outputs.js";
+import { parseDevices, type DeviceList } from "./devices.js";
 
 export type { RoomMode } from "./remote.js";
 import type { OutputView, RoomMode } from "./remote.js";
@@ -203,6 +209,8 @@ export interface RoomEvents {
    * (`sound.mute`): applied as the listener's own mute.
    */
   soundMute?(muted: boolean): void;
+  /** The person's devices as this window sees them (`devices`; play on several devices). */
+  devices?(list: DeviceList): void;
 }
 
 const WINDOW_ID_KEY = "tt.windowId";
@@ -242,6 +250,40 @@ export function soundWindowId(store: Pick<Storage, "getItem" | "setItem"> | unde
 }
 
 let pageWindowId: string | undefined;
+
+const DEVICE_ID_KEY = "tt.deviceId";
+
+/**
+ * This browser's device id (play on several devices): kept in `localStorage`, so every window of the
+ * browser profile is one device (a private window or another browser is another one). Without storage
+ * it lives as long as the page.
+ */
+export function soundDeviceId(store: Pick<Storage, "getItem" | "setItem"> | undefined = localStorageOrUndefined()): string {
+  try {
+    const have = store?.getItem(DEVICE_ID_KEY);
+    if (have !== null && have !== undefined && /^[A-Za-z0-9_-]{8,64}$/.test(have)) return have;
+  } catch {
+    // storage blocked
+  }
+  const id = pageDeviceId ?? newWindowId();
+  pageDeviceId = id;
+  try {
+    store?.setItem(DEVICE_ID_KEY, id);
+  } catch {
+    // storage blocked: the page keeps it
+  }
+  return id;
+}
+
+let pageDeviceId: string | undefined;
+
+function localStorageOrUndefined(): Storage | undefined {
+  try {
+    return typeof localStorage === "undefined" ? undefined : localStorage;
+  } catch {
+    return undefined;
+  }
+}
 
 function sessionStorageOrUndefined(): Storage | undefined {
   try {
@@ -290,17 +332,33 @@ export class RoomConnection {
   /** `sound.claim` was asked for and not confirmed yet (sent again after a reconnect). */
   #claimPending = false;
 
-  constructor(room: string, mode: RoomMode, events: RoomEvents, windowId?: string) {
+  /** The device id sent with `join` (play on several devices); only with a window id. */
+  readonly deviceId: string | undefined;
+  /** The last `devices` message (undefined until one came; anonymous sockets get none). */
+  devices: DeviceList | undefined;
+
+  constructor(room: string, mode: RoomMode, events: RoomEvents, windowId?: string, deviceId?: string) {
     this.room = room;
     this.mode = mode;
     this.#events = events;
     this.windowId = windowId;
+    this.deviceId = windowId !== undefined ? deviceId : undefined;
   }
 
   #joinMessage(): Record<string, unknown> {
     const m: Record<string, unknown> = { type: "join", room: this.room, mode: this.mode };
     if (this.windowId !== undefined) m["windowId"] = this.windowId;
+    if (this.deviceId !== undefined) {
+      m["deviceId"] = this.deviceId;
+      m["deviceKind"] = "web";
+    }
     return m;
+  }
+
+  /** The window got focus: it is the one `sound.activate` picks for this device (`sound.focus`). */
+  focusWindow(): void {
+    if (this.windowId === undefined || !this.#joined) return;
+    this.send({ type: "sound.focus" });
   }
 
   /** Takes the sound for this window (`sound.claim`); other windows of the person get `sound.released`. */
@@ -532,12 +590,20 @@ export class RoomConnection {
         if (this.#events.sound !== undefined) this.#events.sound(holder, muted);
         return;
       }
+      case "devices": {
+        const list = parseDevices(msg);
+        if (list === undefined) return;
+        this.devices = list;
+        if (this.#events.devices !== undefined) this.#events.devices(list);
+        return;
+      }
       case "sound.mute": {
         if (typeof msg["muted"] === "boolean" && this.#events.soundMute !== undefined) this.#events.soundMute(msg["muted"]);
         return;
       }
       case "identity": {
         this.actor = msg["actor"] as ActorRef | undefined;
+        if (this.actor === undefined) this.devices = undefined; // anonymous: no devices
         this.#events.identity(this.actor);
         return;
       }

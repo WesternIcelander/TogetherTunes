@@ -8,6 +8,7 @@
 export const ICON_NAMES = [
   "play", "pause", "stop", "prev", "next", "heart_empty", "heart_full", "speaker", "speaker_mute", "upvote",
   "delete", "skip", "more", "edit", "autoplayon", "autoplayoff", "library", "nowplaying", "room", "search",
+  "device-selector",
 ] as const;
 
 export type IconName = typeof ICON_NAMES[number];

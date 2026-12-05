@@ -41,6 +41,7 @@ import { isPane, MINI_BAR_CONTROLS, MOBILE_QUERY, MOBILE_TABS, mobileBack, mobil
   roomSubTab, Selection, showBarTitle, shownPane, tabAction, type MobilePane, type MobilePlace,
   type MobileTab } from "./mobile.js";
 import { navigate, reloadPage, setFrame, type ShellRoom } from "./nav.js";
+import { deviceClick, deviceMessage, deviceRows, multiMessage, type DeviceList } from "./devices.js";
 import { listenerVolume } from "./volume.js";
 import { buildReport, recordEvent, stripQuery } from "./diagnostics.js";
 import { prefs } from "./prefsclient.js";
@@ -1783,6 +1784,107 @@ export class Frame {
       menu.hidden = true;
       this.#toggleFullscreen();
     });
+    this.#wireDevices();
+  }
+
+  // ---------------------------------------------------------------- devices (play on several devices)
+
+  /**
+   * The devices button (player bar, left of the mute button; mobile Now Playing, right of the controls)
+   * and its list (docs/ui.md "Play on several devices"; rules in devices.ts): a popover above the bar,
+   * a sheet at the bottom on a phone.
+   */
+  #wireDevices(): void {
+    const menu = byId("pb-devices-menu");
+    const open = (button: HTMLElement, sheet: boolean): void => {
+      const home = byId("pb-devices").parentElement;
+      if (sheet && menu.parentElement !== document.body) {
+        menu.hidden = true;
+        document.body.append(menu);
+      } else if (!sheet && home !== null && menu.parentElement !== home) {
+        menu.hidden = true;
+        home.insertBefore(menu, byId("pb-devices").nextSibling);
+      }
+      menu.hidden = !menu.hidden;
+      for (const id of ["pb-devices", "np-devices"]) byId(id).setAttribute("aria-expanded", "false");
+      button.setAttribute("aria-expanded", menu.hidden ? "false" : "true");
+      if (!menu.hidden) {
+        this.#drawDevices(this.#host.room());
+        menu.querySelector<HTMLElement>("input, button:not([hidden])")?.focus();
+      }
+    };
+    byId("pb-devices").addEventListener("click", () => open(byId("pb-devices"), false));
+    byId("np-devices").addEventListener("click", () => open(byId("np-devices"), true));
+    menu.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      this.#closeDevices(true);
+    });
+    byId<HTMLInputElement>("pb-devices-multi").addEventListener("change", (ev) => {
+      const room = this.#host.room();
+      if (room !== undefined) this.#act(room, multiMessage((ev.target as HTMLInputElement).checked));
+    });
+    byId("pb-devices-target").addEventListener("click", () => {
+      // Inside the click: the browser's picker needs the gesture.
+      this.#host.room()?.playbackTarget?.()?.();
+    });
+    byId("pb-devices-list").addEventListener("click", (ev) => {
+      const row = ev.target instanceof Element ? ev.target.closest<HTMLElement>(".device-row") : null;
+      const room = this.#host.room();
+      const list = room?.devices?.();
+      const id = row?.dataset["device"];
+      if (room === undefined || list === undefined || id === undefined) return;
+      const action = deviceClick(list, id);
+      if (action.kind === "move-here") {
+        // As "Move player here": the claim and the unlock in this click.
+        this.#showError("");
+        room.takeSound?.();
+        return;
+      }
+      const msg = deviceMessage(action);
+      if (msg !== undefined) this.#act(room, msg);
+    });
+  }
+
+  /** Closes the devices list (and gives the focus back to its button). */
+  #closeDevices(focus: boolean): void {
+    const menu = byId("pb-devices-menu");
+    if (menu.hidden) return;
+    menu.hidden = true;
+    for (const id of ["pb-devices", "np-devices"]) {
+      const b = byId(id);
+      if (focus && b.getAttribute("aria-expanded") === "true") b.focus();
+      b.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  /** The devices button's visibility and, while it is open, the list (from the room's `devices`). */
+  #drawDevices(room: ShellRoom | undefined): void {
+    const list: DeviceList | undefined = room?.devices?.();
+    for (const id of ["pb-devices", "np-devices"]) byId(id).hidden = list === undefined;
+    const menu = byId("pb-devices-menu");
+    if (list === undefined) {
+      this.#closeDevices(false);
+      return;
+    }
+    if (menu.hidden) return;
+    byId<HTMLInputElement>("pb-devices-multi").checked = list.multiOutput;
+    byId("pb-devices-target").hidden = room?.playbackTarget?.() === undefined;
+    const box = byId("pb-devices-list");
+    const focused = document.activeElement instanceof HTMLElement && box.contains(document.activeElement)
+      ? document.activeElement.dataset["device"] : undefined;
+    const rows = deviceRows(list).map((r) => {
+      const b = h("button", { type: "button", class: "device-row", role: "checkbox", "data-device": r.deviceId,
+        "aria-checked": String(r.checked), "aria-label": r.label, title: r.label },
+      h("span", { class: "device-text" },
+        h("span", { class: "device-name", text: r.name }),
+        r.subtitle !== "" ? h("span", { class: "device-sub muted small", text: r.subtitle }) : null),
+      h("span", { class: "device-mark", "aria-hidden": "true", text: r.mark === "check" ? "✓" : r.mark === "dash" ? "–" : "" }));
+      if (r.inert) b.setAttribute("aria-disabled", "true");
+      return b;
+    });
+    box.replaceChildren(...rows);
+    if (focused !== undefined) box.querySelector<HTMLElement>(`[data-device="${CSS.escape(focused)}"]`)?.focus();
   }
 
   /** The player bar's ⋯ menu back in the bar (from the mobile Now Playing player's ⋯), closed. */
@@ -1808,6 +1910,8 @@ export class Frame {
     }
     const mute = byId("pb-mute-menu");
     if (!mute.hidden && t.closest("#pb-mute-menu") === null) mute.hidden = true;
+    // (A row redrawn by its own click is no longer in the document: not a click elsewhere.)
+    if (t.isConnected && t.closest("#pb-devices-menu, #pb-devices, #np-devices") === null) this.#closeDevices(false);
     const account = document.querySelector<HTMLDetailsElement>(".account-menu");
     if (account !== null && account.open && t.closest(".account-menu") === null) account.open = false;
   }
@@ -1882,6 +1986,7 @@ export class Frame {
     requestsOnly.disabled = room === undefined || room.forcedRequestsOnly();
     (requestsOnly.parentElement as HTMLElement).title = room?.forcedRequestsOnly() === true
       ? "Set by the room: nothing plays on this page" : "Play nothing here; just request and vote";
+    this.#drawDevices(room);
     this.#drawNowPlayer(room);
     this.#tick();
   }

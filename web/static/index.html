@@ -113,6 +113,8 @@
           <button type="button" id="np-prev" class="icon" title="Previous" aria-label="Previous"><span class="ic ic-prev" aria-hidden="true"></span></button>
           <button type="button" id="np-play" class="icon m-np-play" title="Play" aria-label="Play"><span class="ic ic-play" aria-hidden="true"></span></button>
           <button type="button" id="np-next" class="icon" title="Next" aria-label="Next"><span class="ic ic-next" aria-hidden="true"></span></button>
+          <button type="button" id="np-devices" class="icon m-np-devices" title="Play on a device" aria-label="Play on a device"
+            aria-haspopup="true" aria-expanded="false" hidden><span class="ic ic-device-selector" aria-hidden="true"></span></button>
         </div>
       </section>
     </aside>
@@ -140,6 +142,14 @@
       </div>
     </div>
     <div class="pb-right">
+      <!-- Play on several devices (frame.ts #drawDevices, devices.ts): the person's devices, which plays. -->
+      <button type="button" id="pb-devices" class="icon" title="Play on a device" aria-label="Play on a device"
+        aria-haspopup="true" aria-expanded="false" hidden><span class="ic ic-device-selector" aria-hidden="true"></span></button>
+      <div id="pb-devices-menu" class="menu devices-menu" role="group" aria-label="Play on a device" hidden>
+        <label class="devices-multi"><input type="checkbox" id="pb-devices-multi"> Play on several devices at once</label>
+        <button type="button" id="pb-devices-target" class="devices-target" hidden>Play on a speaker or TV…</button>
+        <div id="pb-devices-list" class="devices-list" role="group" aria-label="Devices"></div>
+      </div>
       <button type="button" id="pb-mute" class="icon" title="Mute (right-click for more)" aria-label="Mute"><span class="ic ic-speaker" aria-hidden="true"></span></button>
       <div id="pb-mute-menu" class="menu" role="menu" hidden>
         <button type="button" role="menuitem" id="pb-mute-player">Mute player</button>
@@ -461,6 +471,21 @@
           <p id="prefs-status" class="muted small" role="status"></p>
           <p id="prefs-error" class="error" role="alert"></p>
         </form>
+
+        <!-- Play on several devices (account.ts setUpThisDevice): this browser's name in the devices list. -->
+        <section id="this-device">
+          <h3>This device</h3>
+          <form id="device-form" class="row">
+            <label>Name
+              <input id="device-name" name="name" maxlength="40" placeholder="Web Browser" autocomplete="off">
+            </label>
+            <button type="submit">Save</button>
+          </form>
+          <small>How this browser is called in the list of devices that can play (the devices button next to the
+            volume). Leave it empty for "Web Browser".</small>
+          <p id="device-status" class="muted small" role="status"></p>
+          <p id="device-error" class="error" role="alert"></p>
+        </section>
       </section>
 
       <section id="acct-tab-account" hidden>
