@@ -58,6 +58,7 @@ The M3 browser tests showed that WebKit (Safari, and every browser on iOS) is th
 - **Purging is server-side only:** retention deletes the server's files; nothing may assume no copies exist elsewhere. A purged item keeps its id, so a device copy stays linked to it.
 - **Bearer-authenticated WebSockets without `Origin`:** keep accepting an upgrade with no `Origin` header and no cookie, authenticated by the first `{type:"auth"}` message ([auth.md](auth.md)); the Origin check exists to protect cookies, which native apps don't send.
 - **Login for apps:** designed in [auth.md](auth.md#app-login) (2026-11-29): authorization code with PKCE in the system browser (built, see [Logging in](#logging-in)), plus a device code fallback (built, same section).
+- **Planned next entry** (2026-12-06, [rooms.md](rooms.md#planned-next)): the room state's `timeline.next: {entryId, startsAtServerMs, committed}` names the entry that plays next and when (committed 5 s before the end). The apps can hand it to the system player ahead of time (e.g. a queued player item), so it starts on time in the background without waiting for the server's message; the server's advance anchors it at exactly `startsAtServerMs`. If a later state names another entry or anchor, follow that like a skip.
 - **Item data for local playback:** whatever the web client needs to play a file correctly (e.g. `originalGainDb`, `presentAsAudio`, durations) must stay in the API, so an app can play its own copy the same way.
 
 ### Logging in
