@@ -94,6 +94,7 @@ public final class QueueControl {
         });
         s.addToQueue(changed);
         tx.event(new RoomEvent.EntryPinned(e.id(), pinned));
+        s.committedNextId(null); // a pin may change the committed next entry (docs/rooms.md#planned-next)
         return true;
     }
 

@@ -453,12 +453,54 @@ export function chooseSource(item: SourceItem, canPlay: (type: string) => boolea
   return undefined;
 }
 
-/** The entry that plays after the current one: the first ready entry of the queue (play order). */
-export function nextToPreload(state: Pick<RoomState, "queue" | "current">): WaitingEntry | undefined {
+/**
+ * The entry that plays after the current one: the server's planned next entry (`timeline.next`,
+ * docs/rooms.md#planned-next) when it is in the queue and ready; undefined when nothing is planned.
+ */
+export function nextToPreload(state: Pick<RoomState, "queue" | "current" | "timeline">): WaitingEntry | undefined {
+  const id = state.timeline.next?.entryId;
+  if (id === undefined || id === state.current?.entryId) return undefined;
   for (const e of state.queue) {
-    if (e.status === "ready" && e.item.status === "ready" && e.entryId !== state.current?.entryId) return e;
+    if (e.entryId === id) return e.status === "ready" && e.item.status === "ready" ? e : undefined;
   }
   return undefined;
+}
+
+/**
+ * The state the player follows at `serverNowMs` (docs/rooms.md#planned-next): the room state as the
+ * server sent it, except that once a playing timeline's planned next entry is due
+ * (`timeline.next.startsAtServerMs`) and the server hasn't said so yet, that entry is current,
+ * starting at 0:00 at its planned time, so the player starts it on time without waiting for the
+ * server's message. When the message comes it names the same entry and anchor, so nothing changes;
+ * if it names another entry or anchor (someone skipped or reordered at the last moment), the
+ * player follows it like a skip. Returns `state` itself when nothing is due.
+ */
+export function effectiveState(state: RoomState, serverNowMs: number): RoomState {
+  const t = state.timeline;
+  const next = t.next;
+  if (t.state !== "playing" || next === undefined || serverNowMs < next.startsAtServerMs) return state;
+  if (next.entryId === state.current?.entryId) return state;
+  const entry = state.queue.find((e) => e.entryId === next.entryId);
+  if (entry === undefined) return state;
+  return {
+    ...state,
+    timeline: { state: "playing", entryId: entry.entryId, anchorServerMs: next.startsAtServerMs, anchorPositionMs: 0 },
+    current: entry,
+    queue: state.queue.filter((e) => e !== entry),
+    skipVotes: undefined,
+  };
+}
+
+/**
+ * How long (ms) until the planned next entry starts by itself (effectiveState), or undefined when
+ * nothing is planned or it is already due.
+ */
+export function msUntilPlannedNext(state: Pick<RoomState, "timeline" | "current">, serverNowMs: number): number | undefined {
+  const t = state.timeline;
+  const next = t.next;
+  if (t.state !== "playing" || next === undefined || next.entryId === state.current?.entryId) return undefined;
+  const ms = next.startsAtServerMs - serverNowMs;
+  return ms > 0 ? ms : undefined;
 }
 
 /** Whether to preload the next entry, `remainingMs` before the current one ends. */

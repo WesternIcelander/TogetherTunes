@@ -435,6 +435,14 @@ final class RoomViews {
 
     /** The timeline: {@code state, entryId?, anchorServerMs, anchorPositionMs}. */
     static JsonObject timeline(Timeline t) {
+        return timeline(t, null);
+    }
+
+    /**
+     * The timeline with the planned next entry ({@code docs/rooms.md#planned-next}):
+     * {@code state, entryId?, anchorServerMs, anchorPositionMs, next?: {entryId, startsAtServerMs, committed}}.
+     */
+    static JsonObject timeline(Timeline t, PlannedNext next) {
         JsonObject o = new JsonObject();
         o.addProperty("state", t.state().wire());
         if (t.entryId() != null) {
@@ -442,6 +450,13 @@ final class RoomViews {
         }
         o.addProperty("anchorServerMs", t.anchorServerMs());
         o.addProperty("anchorPositionMs", t.anchorPositionMs());
+        if (next != null) {
+            JsonObject n = new JsonObject();
+            n.addProperty("entryId", next.entryId());
+            n.addProperty("startsAtServerMs", next.startsAtServerMs());
+            n.addProperty("committed", next.committed());
+            o.add("next", n);
+        }
         return o;
     }
 

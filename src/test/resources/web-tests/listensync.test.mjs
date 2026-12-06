@@ -494,15 +494,51 @@ test("an item that isn't ready has no source", () => {
   assert.equal(L.chooseSource({ kind: "audio" }, yes, false), undefined);
 });
 
-test("preload: the first ready queue entry, about 10 s before the end", () => {
+test("preload: the server's planned next entry, about 10 s before the end", () => {
   const e = (id, status, itemStatus = status) => ({ entryId: id, status, item: { id: "i" + id, status: itemStatus } });
-  const state = { current: e("c", "ready"), queue: [e("p", "processing"), e("f", "failed"), e("n", "ready"), e("m", "ready")] };
-  assert.equal(L.nextToPreload(state).entryId, "n");
-  assert.equal(L.nextToPreload({ current: undefined, queue: [] }), undefined);
-  assert.equal(L.nextToPreload({ current: undefined, queue: [e("p", "processing")] }), undefined);
+  const playing = (next) => ({ state: "playing", entryId: "c", anchorServerMs: 0, anchorPositionMs: 0, next });
+  const queue = [e("p", "processing"), e("f", "failed"), e("n", "ready"), e("m", "ready")];
+  const planned = { entryId: "m", startsAtServerMs: 60_000, committed: false };
+  assert.equal(L.nextToPreload({ current: e("c", "ready"), queue, timeline: playing(planned) }).entryId, "m");
+  // nothing planned (the room would go idle, or it is paused): nothing preloaded
+  assert.equal(L.nextToPreload({ current: e("c", "ready"), queue, timeline: playing(undefined) }), undefined);
+  assert.equal(L.nextToPreload({ current: undefined, queue: [], timeline: { state: "idle", anchorServerMs: 0, anchorPositionMs: 0 } }), undefined);
+  // planned but not ready (any more) or not in the queue
+  assert.equal(L.nextToPreload({ current: e("c", "ready"), queue, timeline: playing({ ...planned, entryId: "p" }) }), undefined);
+  assert.equal(L.nextToPreload({ current: e("c", "ready"), queue, timeline: playing({ ...planned, entryId: "x" }) }), undefined);
   assert.equal(L.shouldPreload(10_000), true);
   assert.equal(L.shouldPreload(9_000), true);
   assert.equal(L.shouldPreload(10_001), false);
+});
+
+test("the planned next entry becomes current by itself at its start time", () => {
+  const e = (id) => ({ entryId: id, status: "ready", item: { id: "i" + id, status: "ready", durationMs: 60_000 } });
+  const next = { entryId: "n", startsAtServerMs: 61_000, committed: true };
+  const state = {
+    version: 7, current: e("c"), queue: [e("n"), e("m")], suggestions: [], history: [], skipVotes: { entryId: "c", votes: 1, needed: 2 },
+    timeline: { state: "playing", entryId: "c", anchorServerMs: 1_000, anchorPositionMs: 0, next },
+  };
+  // before its time: the state as sent
+  assert.equal(L.effectiveState(state, 60_999), state);
+  assert.equal(L.msUntilPlannedNext(state, 60_900), 100);
+  // at and after it: the next entry plays from 0:00 at its planned time
+  const due = L.effectiveState(state, 61_000);
+  assert.equal(due.current.entryId, "n");
+  assert.deepEqual(due.timeline, { state: "playing", entryId: "n", anchorServerMs: 61_000, anchorPositionMs: 0 });
+  assert.deepEqual(due.queue.map((x) => x.entryId), ["m"]);
+  assert.equal(due.skipVotes, undefined);
+  assert.equal(L.effectiveState(state, 62_500).timeline.anchorServerMs, 61_000, "the anchor stays the planned start");
+  assert.equal(L.msUntilPlannedNext(state, 61_000), undefined);
+  assert.equal(L.msUntilPlannedNext(due, 61_000), undefined);
+  assert.equal(state.current.entryId, "c", "the state itself isn't changed");
+  // the server's message arrives: it names the same entry and anchor, so the player carries on
+  const confirmed = { ...state, current: e("n"), queue: [e("m")], skipVotes: undefined,
+    timeline: { state: "playing", entryId: "n", anchorServerMs: 61_000, anchorPositionMs: 0 } };
+  assert.deepEqual(L.effectiveState(confirmed, 61_050).timeline, due.timeline);
+  // paused, or the planned entry left the queue: nothing starts by itself
+  assert.equal(L.effectiveState({ ...state, timeline: { ...state.timeline, state: "paused" } }, 70_000).current.entryId, "c");
+  assert.equal(L.effectiveState({ ...state, queue: [e("m")] }, 70_000).current.entryId, "c");
+  assert.equal(L.msUntilPlannedNext({ ...state, timeline: { ...state.timeline, next: undefined } }, 0), undefined);
 });
 
 test("an original is given up after two hard seeks within 10 s didn't hold", () => {

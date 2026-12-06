@@ -81,7 +81,7 @@ final class Autoplay {
                 return;
             }
             if (section.size() > upcoming) {
-                Set<String> movedIn = tx.store().db().read(c -> movedIn(c, section));
+                Set<String> movedIn = keep(s, tx.store().db().read(c -> movedIn(c, section)));
                 List<QueueEntry> left = trim(tx, section, upcoming, movedIn);
                 // over only by entries moved in by hand: nothing to do until the queue changes
                 s.autoplayStuck(left.size() > upcoming ? fingerprint(s) : null);
@@ -96,7 +96,7 @@ final class Autoplay {
         int recentPct = settings.autoplayRecentPct();
         // Read everything first: nothing below throws once the state starts changing.
         Loaded loaded = tx.store().db().read(c -> load(c, roomId, turns, recentPct));
-        Set<String> movedIn = tx.store().db().read(c -> movedIn(c, section));
+        Set<String> movedIn = keep(s, tx.store().db().read(c -> movedIn(c, section)));
         List<QueueEntry> kept = new ArrayList<>();
         for (QueueEntry e : section) {
             Set<String> items = e.addedByUserId() == null ? null : loaded.byUser().get(e.addedByUserId());
@@ -244,7 +244,18 @@ final class Autoplay {
         return out;
     }
 
-    private static void remove(RoomTx tx, QueueEntry e) {
+    /**
+     * {@code movedIn} plus the committed next entry ({@code docs/rooms.md#planned-next}), which
+     * autoplay doesn't remove either: it plays next.
+     */
+    private static Set<String> keep(RoomState s, Set<String> movedIn) {
+        if (s.committedNextId() != null) {
+            movedIn.add(s.committedNextId());
+        }
+        return movedIn;
+    }
+
+        private static void remove(RoomTx tx, QueueEntry e) {
         RoomState s = tx.state();
         String roomId = s.id();
         long now = tx.now();

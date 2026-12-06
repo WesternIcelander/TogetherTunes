@@ -126,6 +126,10 @@ public final class LivePlayingItems implements PlayingItems, WantedItems {
                 }
             }
         }
+        QueueEntry next = Playback.nextToPlay(state); // the committed next entry, wherever it is
+        if (next != null) {
+            out.add(next.itemId());
+        }
         return out;
     }
 

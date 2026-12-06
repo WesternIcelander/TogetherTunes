@@ -59,6 +59,10 @@ public final class RoomExecutor {
     private RoomState state;
     /** The pending advance task, or {@code null}. Only touched on the executor thread. */
     private ScheduledFuture<?> advanceTask;
+    /** The pending commit task ({@link Playback#updateNext}), or {@code null}. Only touched on the executor thread. */
+    private ScheduledFuture<?> commitTask;
+    /** When {@link #commitTask} runs (epoch ms). Only touched on the executor thread. */
+    private long commitTaskAt;
     private volatile boolean closed;
     /** The presence counts after the last mutation, readable from any thread ({@link #presence}). */
     private volatile RoomPresence.Counts presence = RoomPresence.Counts.NONE;
@@ -90,6 +94,7 @@ public final class RoomExecutor {
     CompletableFuture<Void> start() {
         return submit(tx -> {
             Playback.resume(tx);
+            Playback.initNext(tx); // without an event: nobody has been sent anything yet
             tx.refreshAutoplay(); // fill the autoplay section (selections may have changed meanwhile)
             return null;
         });
@@ -280,10 +285,13 @@ public final class RoomExecutor {
             // keep the autoplay section filled (docs/rooms.md#autoplay), in the same commit
             Autoplay.maintain(tx, store.random());
         }
+        // the planned next entry (docs/rooms.md#planned-next), committed 5 s before the end
+        Playback.updateNext(tx);
         if (!tx.changed()) {
             if (tx.reschedulesAdvance()) {
                 rescheduleAdvance();
             }
+            rescheduleCommit();
             return value;
         }
         RoomState s = state;
@@ -321,7 +329,33 @@ public final class RoomExecutor {
         if (change.timelineChanged() || tx.reschedulesAdvance()) {
             rescheduleAdvance();
         }
+        rescheduleCommit();
         return value;
+    }
+
+    /**
+     * Keeps one commit task scheduled for when the planned next entry is to be committed
+     * ({@link Playback#commitDelayMs}); it runs an empty mutation, whose {@link Playback#updateNext}
+     * commits it. Left alone when it is already scheduled for the same time.
+     */
+    private void rescheduleCommit() {
+        if (closed) {
+            return;
+        }
+        long now = EpochMs.now(clock);
+        OptionalLong delay = Playback.commitDelayMs(state, now);
+        long at = delay.isPresent() ? now + delay.getAsLong() : -1;
+        if (commitTask != null && !commitTask.isDone() && at == commitTaskAt) {
+            return;
+        }
+        if (commitTask != null) {
+            commitTask.cancel(false);
+            commitTask = null;
+        }
+        if (delay.isPresent()) {
+            commitTaskAt = at;
+            commitTask = schedule(Duration.ofMillis(delay.getAsLong()), tx -> null);
+        }
     }
 
     /**
@@ -363,6 +397,7 @@ public final class RoomExecutor {
                 fresh.adoptPresence(state); // the connections are still open
                 state = fresh;
                 rescheduleAdvance();
+                rescheduleCommit();
             }
         } catch (Throwable t) {
             LOG.log(System.Logger.Level.WARNING, "Could not reload room " + roomId + "; closing its executor", t);
@@ -397,6 +432,10 @@ public final class RoomExecutor {
         if (advanceTask != null) {
             advanceTask.cancel(false);
             advanceTask = null;
+        }
+        if (commitTask != null) {
+            commitTask.cancel(false);
+            commitTask = null;
         }
         executor.shutdown(); // queued work fails with RoomClosedException; delayed tasks are dropped
         onClosed.accept(this);

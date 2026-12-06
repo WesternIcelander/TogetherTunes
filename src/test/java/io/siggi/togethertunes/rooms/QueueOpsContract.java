@@ -863,4 +863,132 @@ abstract class QueueOpsContract {
         assertEquals(t + 4_000, lastReferenced(i1), "played to the end");
         assertEquals(t + 3_000, lastReferenced(i2), "a finished entry isn't touched again");
     }
+
+    // ------------------------------------------------------------ planned next (docs/rooms.md#planned-next)
+
+    private PlannedNext planned() throws Exception {
+        return call(tx -> tx.state().next());
+    }
+
+    /** Moves the clock and lets the executor run what is due (the commit, an overdue advance). */
+    private void passTime(long ms) throws Exception {
+        clock.advance(ms);
+        call(tx -> {
+            tx.rescheduleAdvance();
+            return null;
+        });
+        call(tx -> null); // after the advance task the reschedule queued
+    }
+
+    @Test
+    void plannedNextIsCommittedFiveSecondsBeforeTheEndAndOnlyReorderersChangeIt() throws Exception {
+        mode("vote");
+        String a = add(owner, ready());
+        String b = add(owner, ready());
+        String c = add(bob, ready());
+        Timeline t = timeline();
+        assertEquals(a, t.entryId());
+        long end = t.anchorServerMs() + 60_000;
+        // b by time added; a vote puts c first; not committed yet
+        assertEquals(new PlannedNext(b, end, false), planned());
+        call(tx -> QueueControl.vote(tx, guest, c, 1));
+        assertEquals(new PlannedNext(c, end, false), planned());
+
+        passTime(end - 5_000 - clock.millis());
+        assertEquals(new PlannedNext(c, end, true), planned(), "committed 5 s before the end");
+        // votes are still recorded but don't change it
+        call(tx -> QueueControl.vote(tx, guest, c, 0));
+        call(tx -> QueueControl.vote(tx, guest, b, 1));
+        assertEquals(1, (int) call(tx -> tx.state().voteTotal(b)));
+        assertEquals(new PlannedNext(c, end, true), planned());
+        // a new request doesn't either
+        String d = add(bob, ready());
+        call(tx -> QueueControl.vote(tx, guest, d, 1));
+        assertEquals(new PlannedNext(c, end, true), planned());
+        // its requester (who may not reorder) can't withdraw it now
+        assertEquals("next_committed", refused(() -> call(tx -> {
+            QueueOps.remove(tx, bob, c);
+            return null;
+        })));
+        assertEquals("queued", stateOf(c));
+        // the owner pins b: worked out again and committed again
+        call(tx -> QueueControl.pin(tx, owner, b, true));
+        assertEquals(new PlannedNext(b, end, true), planned());
+
+        // the advance plays it at the planned time, not when the task happens to run
+        passTime(end + 300 - clock.millis());
+        assertEquals(Timeline.startingAt(b, end), timeline());
+        assertEquals(b, current());
+        PlannedNext after = planned();
+        assertNotNull(after);
+        assertEquals(end + 60_000, after.startsAtServerMs());
+        assertFalse(after.committed());
+    }
+
+    @Test
+    void pauseAndSeekUncommitAndAReordererMayRemoveTheCommittedEntry() throws Exception {
+        mode("request");
+        String a = add(owner, ready());
+        String b = add(bob, ready());
+        String c = add(owner, ready());
+        long end = timeline().anchorServerMs() + 60_000;
+        passTime(end - 3_000 - clock.millis());
+        assertEquals(new PlannedNext(b, end, true), planned());
+        // paused: nothing planned; playing again with 3 s left: committed at once
+        call(tx -> QueueOps.pause(tx, owner));
+        assertNull(planned());
+        call(tx -> QueueOps.play(tx, owner));
+        PlannedNext p = planned();
+        assertEquals(b, p.entryId());
+        assertTrue(p.committed());
+        // a seek that leaves more than 5 s un-commits it
+        call(tx -> {
+            QueueOps.seek(tx, owner, 10_000);
+            return null;
+        });
+        assertFalse(planned().committed());
+        call(tx -> {
+            QueueOps.seek(tx, owner, 58_000);
+            return null;
+        });
+        assertTrue(planned().committed());
+        // bob may not reorder here: refused; the owner may: the next one is worked out again
+        assertEquals("next_committed", refused(() -> call(tx -> {
+            QueueOps.remove(tx, bob, b);
+            return null;
+        })));
+        call(tx -> {
+            QueueOps.remove(tx, owner, b);
+            return null;
+        });
+        p = planned();
+        assertEquals(c, p.entryId());
+        assertTrue(p.committed());
+        assertEquals(a, current());
+    }
+
+    @Test
+    void inOpenModeAnyoneWithRequestRightsMayChangeTheCommittedEntry() throws Exception {
+        mode("open");
+        add(owner, ready());
+        String b = add(owner, ready());
+        String c = add(owner, ready());
+        long end = timeline().anchorServerMs() + 60_000;
+        passTime(end - 4_000 - clock.millis());
+        assertEquals(new PlannedNext(b, end, true), planned());
+        assertTrue((boolean) call(tx -> QueueOps.move(tx, bob, c, b)));
+        assertEquals(new PlannedNext(c, end, true), planned(), "moved before it: plays next");
+    }
+
+    @Test
+    void nothingIsPlannedWhenTheRoomWouldGoIdle() throws Exception {
+        String a = add(owner, ready());
+        assertEquals(a, current());
+        assertNull(planned());
+        passTime(57_000);
+        assertNull(planned());
+        String b = add(owner, ready());
+        long end = timeline().anchorServerMs() + 60_000;
+        assertEquals(new PlannedNext(b, end, true), planned(), "added with 3 s left: committed at once");
+    }
 }

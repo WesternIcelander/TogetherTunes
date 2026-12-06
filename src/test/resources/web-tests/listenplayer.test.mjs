@@ -90,7 +90,8 @@ function item(id, kind) {
 function stateWith(cur, next, anchorServerMs = 0) {
   return {
     version: 1, room: {}, presence: {}, suggestions: [], history: [],
-    timeline: { state: "playing", entryId: cur.entryId, anchorServerMs, anchorPositionMs: 0 },
+    timeline: { state: "playing", entryId: cur.entryId, anchorServerMs, anchorPositionMs: 0,
+      next: next === undefined ? undefined : { entryId: next.entryId, startsAtServerMs: anchorServerMs + 60000, committed: false } },
     current: { entryId: cur.entryId, status: "ready", item: cur.item, addedAt: 0 },
     queue: next === undefined ? [] : [{ entryId: next.entryId, status: "ready", item: next.item, addedAt: 0,
       votes: 0, pinned: false, yourVote: 0 }],
@@ -412,4 +413,41 @@ test("blocked by the browser and another window has the sound: Move player here 
   assert.equal(v.volume, 1);
   assert.equal(overlay.hidden, true);
   assert.equal(player.debug().blocked, false);
+});
+
+test("the planned next entry starts at its time without a message from the server (docs/rooms.md#planned-next)", async () => {
+  const { player } = setup("all");
+  const cur = { entryId: "e1", item: item("a1", "audio") };
+  const next = { entryId: "e2", item: item("a2", "audio") };
+  const s = stateWith(cur, next, 10000);
+  s.timeline.next = { entryId: "e2", startsAtServerMs: 70000, committed: false };
+  player.update(s);
+  await flush();
+  const first = elements.find((e) => !e.paused);
+  assert.equal(first.src, "/m/a1/audio.m4a");
+  for (let i = 0; i < 4 * 55; i++) advance(player, 250); // 55 s in: the next entry is preloaded
+  await flush();
+  const preloaded = elements.find((e) => e.src === "/m/a2/audio.m4a");
+  assert.ok(preloaded, "preloaded: " + JSON.stringify(player.debug().preloaded));
+  assert.equal(preloaded.paused, true);
+  s.timeline.next = { ...s.timeline.next, committed: true };
+  player.update(s);
+  for (let i = 0; i < 4 * 5 - 1; i++) advance(player, 250); // 69.75 s: still the first one
+  assert.equal(preloaded.paused, true);
+  advance(player, 250); // 70 s: its planned start, and no new state from the server
+  await flush();
+  assert.equal(preloaded.paused, false, "started by itself");
+  assert.equal(first.src, "", "the ended one is emptied");
+  advance(player, 250);
+  assert.ok(Math.abs(player.debug().driftMs) < 50, "in sync with the planned start: " + player.debug().driftMs);
+  // the server's state confirms it: same entry and anchor, nothing reloads or seeks
+  const seeks = preloaded.seeks;
+  const confirmed = stateWith(next, undefined, 70000);
+  confirmed.version = 2;
+  player.update(confirmed);
+  advance(player, 250);
+  await flush();
+  assert.equal(preloaded.paused, false);
+  assert.equal(preloaded.src, "/m/a2/audio.m4a");
+  assert.equal(preloaded.seeks, seeks, "no seek");
 });

@@ -121,6 +121,17 @@ public final class Playback {
         return out;
     }
 
+    /**
+     * The current entry has this long (ms) or less left: the planned next entry is committed
+     * ({@code docs/rooms.md#planned-next}).
+     */
+    public static final long COMMIT_BEFORE_END_MS = 5000;
+    /**
+     * A natural end more than this late (ms; the advance task ran late, or the entry's duration
+     * shrank) starts the next entry now instead of at its planned time.
+     */
+    static final long MAX_LATE_START_MS = 2000;
+
     /** The first queued entry that is ready to play, or {@code null}. Not-ready entries are skipped over. */
     public static QueueEntry nextEligible(RoomState state) {
         for (QueueEntry e : playOrder(state)) {
@@ -129,6 +140,79 @@ public final class Playback {
             }
         }
         return null;
+    }
+
+    /**
+     * The entry that plays when the current one ends (or is skipped): the committed next entry
+     * ({@link RoomState#committedNextId()}) while it is still queued and ready, otherwise the first
+     * eligible one ({@link #nextEligible}). {@code null} if nothing would play.
+     */
+    public static QueueEntry nextToPlay(RoomState state) {
+        String committed = state.committedNextId();
+        if (committed != null) {
+            for (QueueEntry e : state.queue()) {
+                if (e.id().equals(committed)) {
+                    if (e.ready()) {
+                        return e;
+                    }
+                    break;
+                }
+            }
+        }
+        return nextEligible(state);
+    }
+
+    /**
+     * Works out the planned next entry ({@code timeline.next}, {@code docs/rooms.md#planned-next})
+     * after a mutation, and announces it ({@link RoomEvent.NextChanged}) when it changed. While the
+     * timeline plays an entry of known duration, it is {@link #nextToPlay} starting at the entry's
+     * end plus the transition gap; with {@link #COMMIT_BEFORE_END_MS} or less left it is committed:
+     * votes, new requests, autoplay and other entries' readiness no longer change it, only people
+     * who may reorder the queue do ({@link ControlPolicy#mayReorder}). Paused, idle, a seek that
+     * leaves more than that, or a new current entry un-commit it.
+     */
+    static void updateNext(RoomTx tx) {
+        RoomState s = tx.state();
+        PlannedNext next = planNext(s, tx.now());
+        if (!java.util.Objects.equals(next, s.next())) {
+            s.next(next);
+            tx.event(new RoomEvent.NextChanged());
+        }
+    }
+
+    /** {@link #updateNext} without announcing it: when the room is loaded, before anyone joined. */
+    static void initNext(RoomTx tx) {
+        tx.state().next(planNext(tx.state(), tx.now()));
+    }
+
+    private static PlannedNext planNext(RoomState s, long now) {
+        QueueEntry current = s.current();
+        Timeline t = s.timeline();
+        OptionalLong end = current == null || current.lengthMs() == null ? OptionalLong.empty()
+                : t.endsAtServerMs(current.lengthMs());
+        QueueEntry next = end.isEmpty() ? null : nextToPlay(s);
+        if (next == null) {
+            s.committedNextId(null);
+            return null;
+        }
+        boolean commit = end.getAsLong() - now <= COMMIT_BEFORE_END_MS;
+        s.committedNextId(commit ? next.id() : null);
+        return new PlannedNext(next.id(), end.getAsLong() + s.settings().transitionGapMs(), commit);
+    }
+
+    /**
+     * Milliseconds from {@code nowMs} until the planned next entry is to be committed ({@code 0}
+     * if due), or empty if there is nothing to commit (no planned next entry, or already committed).
+     */
+    static OptionalLong commitDelayMs(RoomState state, long nowMs) {
+        PlannedNext next = state.next();
+        QueueEntry current = state.current();
+        if (next == null || next.committed() || current == null || current.lengthMs() == null) {
+            return OptionalLong.empty();
+        }
+        OptionalLong end = state.timeline().endsAtServerMs(current.lengthMs());
+        return end.isEmpty() ? OptionalLong.empty()
+                : OptionalLong.of(Math.max(0, end.getAsLong() - COMMIT_BEFORE_END_MS - nowMs));
     }
 
     /**
@@ -158,10 +242,14 @@ public final class Playback {
         }
         RoomState s = tx.state();
         s.refreshItems(tx.store().itemInfo(s));
-        QueueEntry next = nextEligible(s);
+        QueueEntry next = nextToPlay(s);
         String roomId = s.id();
         long now = tx.now();
         QueueEntry ended = s.current();
+        // where the ended entry ends on the timeline: the planned start of the next one
+        // (docs/rooms.md#planned-next), so clients that started it themselves stay in sync
+        OptionalLong endedAt = ended == null || ended.lengthMs() == null ? OptionalLong.empty()
+                : s.timeline().endsAtServerMs(ended.lengthMs());
         if (ended != null) {
             String id = ended.id();
             tx.persist(c -> {
@@ -187,10 +275,13 @@ public final class Playback {
         int gap = s.settings().transitionGapMs();
         if (abrupt) {
             tx.timeline(Timeline.startingAt(playing.id(), tx.abruptStartAt()));
-        } else if (ended != null && gap > 0) {
-            // the transition between items (docs/rooms.md#transitions): the next entry starts after
-            // the gap, silent at 0 until then, like a delayed start
-            tx.timeline(Timeline.startingAt(playing.id(), now + gap));
+        } else if (ended != null) {
+            // at its planned time (docs/rooms.md#planned-next): the ended entry's end on the
+            // timeline (not when this task happens to run) plus the transition gap
+            // (docs/rooms.md#transitions); until then it is silent at 0, like a delayed start
+            long endMs = endedAt.isPresent() && endedAt.getAsLong() >= now - MAX_LATE_START_MS
+                    ? Math.min(endedAt.getAsLong(), now) : now;
+            tx.timeline(Timeline.startingAt(playing.id(), endMs + gap));
         } else {
             tx.timeline(Timeline.playing(playing.id(), now, 0));
         }

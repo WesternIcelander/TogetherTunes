@@ -119,7 +119,7 @@ public final class ProgramOutputs implements PackagerHook, AutoCloseable {
      *
      * @param version   the room version it was taken at (newer wins)
      * @param current   the current entry, or null
-     * @param next      the next eligible entry ({@link Playback#nextEligible}), or null
+     * @param next      the entry that plays next ({@link Playback#nextToPlay}), or null
      * @param playedOut see {@link ProgramCue#playedOut()}
      * @param audioOnly the room's {@code audioOnly} setting (the entries carry their own mode)
      * @param gap       the room's transition between items ({@link ProgramCue#gap()})
@@ -370,7 +370,7 @@ public final class ProgramOutputs implements PackagerHook, AutoCloseable {
     Snapshot snapshot(RoomState state) {
         Timeline t = state.timeline();
         QueueEntry current = t.state() == PlaybackState.IDLE ? null : state.current();
-        return new Snapshot(state.version(), t, current, Playback.nextEligible(state), playedOut.get(state.id()),
+        return new Snapshot(state.version(), t, current, Playback.nextToPlay(state), playedOut.get(state.id()),
                 state.settings().audioOnly(), new ProgramCue.Gap(state.settings().transitionGapMs(),
                         state.settings().transitionCard()));
     }

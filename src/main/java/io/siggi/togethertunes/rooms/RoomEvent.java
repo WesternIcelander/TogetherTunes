@@ -29,6 +29,13 @@ public interface RoomEvent {
     }
 
     /**
+     * The planned next entry ({@link RoomState#next()}, {@code timeline.next}) changed: another
+     * entry, another start time, or it was committed.
+     */
+    record NextChanged() implements RoomEvent {
+    }
+
+    /**
      * A queue entry moved to another state (for example {@code queued -> playing} when the
      * timeline advanced to it, {@code playing -> played} when it ended).
      */

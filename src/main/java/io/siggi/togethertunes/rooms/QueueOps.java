@@ -207,6 +207,7 @@ public final class QueueOps {
             throw new HttpError(404, "entry_not_found", "No such entry in the queue");
         }
         ControlPolicy.requireRemove(s, a, e);
+        ControlPolicy.requireNotCommitted(s, a, e);
         String roomId = s.id();
         long now = tx.now();
         tx.persist(c -> {
@@ -340,6 +341,7 @@ public final class QueueOps {
         for (QueueEntry e : moving.values()) {
             tx.event(new RoomEvent.EntryMoved(e.id(), before == null ? null : before.id()));
         }
+        s.committedNextId(null); // a reorder may change the committed next entry (docs/rooms.md#planned-next)
         return true;
     }
 
@@ -387,6 +389,7 @@ public final class QueueOps {
      */
     public static boolean play(RoomTx tx, RoomActor a) throws SQLException {
         ControlPolicy.requireControlPlayback(tx.state(), a);
+        recomputeNext(tx.state(), a);
         return Playback.play(tx);
     }
 
@@ -398,6 +401,7 @@ public final class QueueOps {
      */
     public static boolean pause(RoomTx tx, RoomActor a) {
         ControlPolicy.requireControlPlayback(tx.state(), a);
+        recomputeNext(tx.state(), a);
         return Playback.pause(tx);
     }
 
@@ -412,6 +416,7 @@ public final class QueueOps {
         if (positionMs < 0) {
             throw new HttpError(400, "invalid_position", "The position must be 0 or more");
         }
+        recomputeNext(tx.state(), a);
         if (!Playback.seek(tx, positionMs)) {
             throw nothingPlaying();
         }
@@ -428,6 +433,7 @@ public final class QueueOps {
         if (tx.state().current() == null) {
             throw nothingPlaying();
         }
+        recomputeNext(tx.state(), a);
         return Playback.advance(tx, QueueEntry.State.SKIPPED);
     }
 
@@ -444,6 +450,7 @@ public final class QueueOps {
     public static boolean previous(RoomTx tx, RoomActor a) throws SQLException {
         RoomState s = tx.state();
         ControlPolicy.requireControlPlayback(s, a);
+        recomputeNext(s, a);
         Timeline t = s.timeline();
         QueueEntry current = s.current();
         boolean paused = switch (t.state()) {
@@ -520,6 +527,10 @@ public final class QueueOps {
         }
         ControlPolicy.AddAs as = checkAdd(s, a);
         RoomQueue.requireLibraryRequests(s.settings(), a);
+        ControlPolicy.requireNotCommitted(s, a, e);
+        if (ControlPolicy.mayReorder(s, a)) {
+            s.committedNextId(null); // it moves: worked out again (docs/rooms.md#planned-next)
+        }
         QueueEntry.State state = as.entryState();
         QueueEntry requested = e.withState(state, null).withPlace(QueueControl.endPosition(s), false)
                 .withSection(QueueEntry.Section.MANUAL, a.userId(), a.guestId());
@@ -616,6 +627,17 @@ public final class QueueOps {
     private static QueueEntry queued(RoomState s, String entryId) {
         QueueEntry e = entryId == null ? null : s.waitingEntry(entryId);
         return e == null || e.state() != QueueEntry.State.QUEUED ? null : e;
+    }
+
+    /**
+     * Someone who may reorder the queue ({@link ControlPolicy#mayReorder}) skipped, went back,
+     * paused, played or sought: the committed next entry is worked out again
+     * ({@code docs/rooms.md#planned-next}; re-committed while 5 s or less remain).
+     */
+    private static void recomputeNext(RoomState s, RoomActor a) {
+        if (ControlPolicy.mayReorder(s, a)) {
+            s.committedNextId(null);
+        }
     }
 
     private static HttpError nothingPlaying() {

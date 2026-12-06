@@ -40,6 +40,19 @@ export interface Timeline {
   entryId?: string;
   anchorServerMs: number;
   anchorPositionMs: number;
+  /**
+   * The entry that plays next and when (docs/rooms.md#planned-next): only while playing an entry of
+   * known duration with something to follow. `committed` once the current entry has 5 s or less left.
+   */
+  next?: PlannedNext;
+}
+
+/** `timeline.next`: the planned next entry (docs/rooms.md#planned-next). */
+export interface PlannedNext {
+  entryId: string;
+  /** When it starts (server time): the current entry's end plus the room's transition gap. */
+  startsAtServerMs: number;
+  committed: boolean;
 }
 
 /** An item as room messages carry it; the media URLs only once it is ready. */

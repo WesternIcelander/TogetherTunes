@@ -182,6 +182,33 @@ public final class ControlPolicy {
         }
     }
 
+    /**
+     * Whether {@code a} may reorder the queue: move entries ({@link #requireMove}) or, in
+     * {@code vote} mode, pin them ({@link #requirePin}). Only they may still change the committed
+     * next entry ({@code docs/rooms.md#planned-next}).
+     */
+    public static boolean mayReorder(RoomState s, RoomActor a) {
+        try {
+            switch (s.controlMode()) {
+                case VOTE -> requirePin(s, a);
+                case OWNER, REQUEST, OPEN -> requireMove(s, a);
+            }
+            return true;
+        } catch (HttpError e) {
+            return false;
+        }
+    }
+
+    /**
+     * Refuses a change of the committed next entry ({@link RoomState#committedNextId()}) by someone
+     * who may not reorder the queue ({@code 409 next_committed}).
+     */
+    public static void requireNotCommitted(RoomState s, RoomActor a, QueueEntry entry) {
+        if (entry.id().equals(s.committedNextId()) && !mayReorder(s, a)) {
+            throw new HttpError(409, "next_committed", "This song is about to play and can't be changed now");
+        }
+    }
+
     /** {@code pin}: {@code vote} mode only, owner and moderators. */
     public static void requirePin(RoomState s, RoomActor a) {
         a.requireIdentity();

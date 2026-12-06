@@ -37,7 +37,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <ul>
  *   <li>{@code presence} when only the presence counts changed;</li>
  *   <li>{@code timeline} (timeline and current entry) when only the timeline was re-anchored on
- *       the same entry (play, pause, seek);</li>
+ *       the same entry (play, pause, seek) or only the planned next entry ({@code timeline.next},
+ *       {@link PlannedNext}) changed, e.g. its commit 5 s before the end;</li>
  *   <li>otherwise the full {@code state} while the room has at most {@value #FULL_STATE_MAX}
  *       waiting entries, and a {@code queue} delta (changed entries, removed ids, the new order)
  *       above that. Room, settings and member changes always send the full state.</li>
@@ -394,7 +395,7 @@ final class RoomBroadcaster implements RoomListener {
                 }
             }
             presenceOnly &= e instanceof RoomEvent.PresenceChanged;
-            timelineOnly &= e instanceof RoomEvent.TimelineChanged;
+            timelineOnly &= e instanceof RoomEvent.TimelineChanged || e instanceof RoomEvent.NextChanged;
         }
         // Who may still see the room, and with which rights.
         Set<Member> forceFull = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
@@ -439,7 +440,7 @@ final class RoomBroadcaster implements RoomListener {
                     }
                 }
                 JsonObject msg = message("timeline", s.version());
-                msg.add("timeline", RoomViews.timeline(s.timeline()));
+                msg.add("timeline", RoomViews.timeline(s.timeline(), s.next()));
                 if (currentJson != null) {
                     msg.add("current", currentJson.deepCopy());
                 }
@@ -518,7 +519,7 @@ final class RoomBroadcaster implements RoomListener {
             room.add("autoplayStopped", stopped);
         }
         base.add("room", room);
-        base.add("timeline", RoomViews.timeline(s.timeline()));
+        base.add("timeline", RoomViews.timeline(s.timeline(), s.next()));
         if (s.current() != null) {
             base.add("current", views.currentView(l, s.current()));
         }
@@ -575,7 +576,7 @@ final class RoomBroadcaster implements RoomListener {
         msg.add("removed", removed);
         msg.add("order", ids(s.queue()));
         msg.add("suggestionOrder", ids(s.suggestions()));
-        msg.add("timeline", RoomViews.timeline(s.timeline()));
+        msg.add("timeline", RoomViews.timeline(s.timeline(), s.next()));
         if (s.current() != null) {
             msg.add("current", views.currentView(l, s.current()));
         }

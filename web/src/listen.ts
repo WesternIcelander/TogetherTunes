@@ -88,7 +88,8 @@ import {
 } from "./audiohealth.js";
 import { describeError, recordDecision, recordError, recordEvent, recordHealth } from "./diagnostics.js";
 import {
-  chooseSource, CROSSFADE_MS, dbToGain, DIRECT_MAX_GAIN_DB, DriftController, HARD_SEEK_MS, inEndGuard, msUntilStart, nextToPreload,
+  chooseSource, CROSSFADE_MS, dbToGain, DIRECT_MAX_GAIN_DB, DriftController, effectiveState, HARD_SEEK_MS, inEndGuard,
+  msUntilPlannedNext, msUntilStart, nextToPreload,
   SEEK_MODE_MS, SeekGuard,
   SeekLanding, SeekLead, shouldPreload, STEADY_MS, SwitchGate, type Source, type SyncMode,
 } from "./listensync.js";
@@ -321,6 +322,8 @@ export class ListenPlayer {
   #handOffPending: Deck | undefined;
   /** Ticks once a delayed start is due (between the 250 ms ticks). */
   #startTimer: number | undefined;
+  /** Ticks when the planned next entry is due (docs/rooms.md#planned-next). */
+  #nextTimer: number | undefined;
   readonly #clockWatch = new ClockWatch();
   /** The context has been running (so a later suspension is an interruption, not autoplay policy). */
   #wasRunning = false;
@@ -417,6 +420,7 @@ export class ListenPlayer {
     this.stop();
     this.#disposed.abort();
     if (this.#startTimer !== undefined) window.clearTimeout(this.#startTimer);
+    if (this.#nextTimer !== undefined) window.clearTimeout(this.#nextTimer);
     for (const d of this.#decks.splice(0)) {
       try {
         d.gain?.disconnect();
@@ -737,7 +741,7 @@ export class ListenPlayer {
   /** What is playing, for checking by hand in the console (`togetherTunesPlayer.debug()`). */
   debug(): Record<string, unknown> {
     const d = this.#active;
-    const t = this.#state?.timeline;
+    const t = this.#view()?.timeline;
     const sw = this.#switch;
     return {
       mode: this.#mode,
@@ -834,7 +838,7 @@ export class ListenPlayer {
       }
     }
     const a = this.#active;
-    const t = this.#state?.timeline;
+    const t = this.#view()?.timeline;
     if (a !== undefined && a.src !== undefined && t !== undefined && t.state === "playing"
         && msUntilStart(t, this.#serverNow()) === 0) {
       // Inside the gesture: move it to the timeline first (iOS has loaded nothing before this click,
@@ -878,9 +882,19 @@ export class ListenPlayer {
     }
   }
 
+  /**
+   * The state the player follows now: the room state, with the planned next entry already current
+   * once it is due (effectiveState, docs/rooms.md#planned-next), so it starts on time without
+   * waiting for the server's message.
+   */
+  #view(): RoomState | undefined {
+    const s = this.#state;
+    return s === undefined ? undefined : effectiveState(s, this.#serverNow());
+  }
+
   /** The current entry and its source, when there is one ready to play. */
   #playable(): { s: RoomState; cur: CurrentEntry; src: Source } | undefined {
-    const s = this.#state;
+    const s = this.#view();
     const cur = s?.current;
     const src = s !== undefined && cur !== undefined && cur.status === "ready" && s.timeline.entryId === cur.entryId
       ? this.#source(cur) : undefined;
@@ -928,6 +942,12 @@ export class ListenPlayer {
     if (startsIn > 0 && startsIn < 250) {
       window.clearTimeout(this.#startTimer);
       this.#startTimer = window.setTimeout(() => this.tick(), startsIn);
+    }
+    // The planned next entry starts by itself at its time (docs/rooms.md#planned-next): tick then.
+    const nextIn = msUntilPlannedNext(s, serverNow);
+    if (nextIn !== undefined && nextIn < 250) {
+      window.clearTimeout(this.#nextTimer);
+      this.#nextTimer = window.setTimeout(() => this.tick(), nextIn);
     }
     const playing = t.state === "playing" && startsIn === 0 && (duration === undefined || target < duration);
     if (sw !== undefined && (!playing || !this.#audible() || sw.from.el.paused)) {
@@ -1423,7 +1443,7 @@ export class ListenPlayer {
   }
 
   #updateOverlay(): void {
-    const playing = this.#active !== undefined && this.#state?.timeline.state === "playing";
+    const playing = this.#active !== undefined && this.#view()?.timeline.state === "playing";
     // A context just made for the rate fix may take a moment to run (Auto falls back if it doesn't).
     const fix = this.#rateFix;
     const fixStarting = fix !== undefined && !fix.started
@@ -1656,7 +1676,7 @@ export class ListenPlayer {
     if (Object.keys(out).length > 0) sample["out"] = out;
     if (a !== undefined) {
       const el = a.el;
-      const t = this.#state?.timeline;
+      const t = this.#view()?.timeline;
       const pos = el.currentTime * 1000;
       sample["el"] = a.name;
       sample["pos"] = round(pos);

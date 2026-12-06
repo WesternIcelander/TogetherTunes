@@ -471,6 +471,8 @@ class DtoIpLeakTest {
             Map.entry("io.siggi.togethertunes.rooms.Rooms$RoleSet", "setRole's result; the API sends its member"),
             Map.entry("io.siggi.togethertunes.rooms.Timeline", "in-memory room timeline; the WebSocket layer builds the"
                     + " messages"),
+            Map.entry("io.siggi.togethertunes.rooms.PlannedNext", "in-memory planned next entry (ids and a time);"
+                    + " the WebSocket layer builds timeline.next"),
             Map.entry("io.siggi.togethertunes.rooms.RoomChange", "executor -> listeners/packager, in memory only"),
             Map.entry("io.siggi.togethertunes.rooms.LivePlayingItems$Published", "a room's current/next item ids, in memory only"),
             Map.entry("io.siggi.togethertunes.auth.UserSettings$Prefs",
@@ -484,6 +486,7 @@ class DtoIpLeakTest {
             Map.entry("io.siggi.togethertunes.rooms.RoomEvent$RoomUpdated", "executor -> listeners, in memory only"),
             Map.entry("io.siggi.togethertunes.rooms.RoomEvent$AccountDeleted", "executor -> listeners, in memory only"),
             Map.entry("io.siggi.togethertunes.rooms.RoomEvent$TimelineChanged", "executor -> listeners, in memory only"),
+            Map.entry("io.siggi.togethertunes.rooms.RoomEvent$NextChanged", "executor -> listeners, in memory only"),
             Map.entry("io.siggi.togethertunes.rooms.RoomEvent$EntryStateChanged", "executor -> listeners, in memory only"),
             Map.entry("io.siggi.togethertunes.rooms.RoomEvent$VotesChanged", "executor -> listeners, in memory only"),
             Map.entry("io.siggi.togethertunes.rooms.RoomEvent$EntryPinned", "executor -> listeners, in memory only"),

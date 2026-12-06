@@ -1884,11 +1884,49 @@ class RoomSocketTest {
         state = owner.await("state");
         assertEquals(v + 1, version(state), state.toString());
         assertEquals("ready", queued(state, entry).get("status").getAsString());
-        // the timeline wasn't touched: same entry, same anchor
-        assertEquals(timeline, state.getAsJsonObject("timeline"));
+        // the timeline wasn't touched: same entry, same anchor; the ready entry is now the planned next one
+        assertFalse(timeline.has("next"), "nothing ready to follow yet");
+        JsonObject after = state.getAsJsonObject("timeline").deepCopy();
+        JsonObject next = after.remove("next").getAsJsonObject();
+        assertEquals(timeline, after);
+        assertEquals(entry, next.get("entryId").getAsString());
+        assertFalse(next.get("committed").getAsBoolean());
         assertEquals(playing, state.getAsJsonObject("current").get("entryId").getAsString());
         // the ready entry is now the next one guests may fetch
         assertTrue(wiring.registry().playingItems().isCurrentOrNext(upload[0]));
+        owner.quiet("state");
+    }
+
+    @Test
+    void thePlannedNextEntryIsSentWithTheTimelineAndItsCommitAsATimelineMessage() throws Exception {
+        String roomId = room("planned", "public", "owner");
+        String song = item("Playing Song");
+        String following = item("Following Song");
+        Client owner = connect(alice, null);
+        owner.ok("{\"type\":\"join\",\"room\":\"planned\",\"mode\":\"listen\"}");
+        owner.await("state");
+        owner.await("presence");
+        owner.ok("{\"type\":\"queue.add\",\"itemId\":\"" + song + "\"}");
+        owner.await("state");
+        String next = owner.ok("{\"type\":\"queue.add\",\"itemId\":\"" + following + "\"}")
+                .get("entryId").getAsString();
+        JsonObject state = owner.await("state");
+        JsonObject timeline = state.getAsJsonObject("timeline");
+        JsonObject planned = timeline.getAsJsonObject("next");
+        assertEquals(next, planned.get("entryId").getAsString());
+        long end = timeline.get("anchorServerMs").getAsLong() + 60_000;
+        assertEquals(end, planned.get("startsAtServerMs").getAsLong(), "the end of the current entry (gap 0)");
+        assertFalse(planned.get("committed").getAsBoolean());
+
+        // 5 s before the end it is committed: one timeline message, same anchor
+        clock.set(end - 5_000);
+        wiring.registry().call(roomId, tx -> null); // what the commit task runs
+        JsonObject msg = owner.await("timeline");
+        assertEquals(version(state) + 1, version(msg));
+        JsonObject t = msg.getAsJsonObject("timeline");
+        assertEquals(timeline.get("anchorServerMs"), t.get("anchorServerMs"));
+        assertEquals(next, t.getAsJsonObject("next").get("entryId").getAsString());
+        assertTrue(t.getAsJsonObject("next").get("committed").getAsBoolean());
         owner.quiet("state");
     }
 

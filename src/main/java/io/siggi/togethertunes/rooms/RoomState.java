@@ -55,6 +55,13 @@ public final class RoomState {
      * {@code null} while it runs; persisted with the room row.
      */
     private AutoplayStop.Stopped autoplayStopped;
+    /**
+     * The queued entry committed to play next ({@link Playback#updateNext}), or {@code null} while
+     * nothing is committed; in memory only.
+     */
+    private String committedNextId;
+    /** The planned next entry as last worked out ({@link Playback#updateNext}), or {@code null}; in memory only. */
+    private PlannedNext next;
 
     RoomState(String id, String slug, String name, String ownerId, Rooms.Visibility visibility,
               Rooms.ControlMode controlMode, String settingsJson, Timeline timeline, long version) {
@@ -245,6 +252,27 @@ public final class RoomState {
         this.autoplayStopped = stopped;
     }
 
+    /**
+     * The id of the queued entry committed to play next ({@code docs/rooms.md#planned-next}), or
+     * {@code null}. Cleared whenever the current entry changes.
+     */
+    public String committedNextId() {
+        return committedNextId;
+    }
+
+    void committedNextId(String entryId) {
+        this.committedNextId = entryId;
+    }
+
+    /** The planned next entry ({@code timeline.next}), or {@code null}. */
+    public PlannedNext next() {
+        return next;
+    }
+
+    void next(PlannedNext next) {
+        this.next = next;
+    }
+
     /** The version of the last committed change; bumped by the executor, never by mutations. */
     public long version() {
         return version;
@@ -305,6 +333,7 @@ public final class RoomState {
         String newId = current == null ? null : current.id();
         if (!Objects.equals(oldId, newId)) {
             skipVotes.clear();
+            committedNextId = null; // a new current entry: the next one is worked out again
             if (newId != null) {
                 votes.remove(newId);
                 // an entry that starts playing takes the room's mode now, and keeps it until it ends
